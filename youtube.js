@@ -9,7 +9,7 @@ $('tabF').onclick=()=>tab(false);$('tabY').onclick=()=>tab(true);
 function getPlayer(){
  return ready||(ready=new Promise((ok,ko)=>{
   window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{playsinline:1,rel:0},
-   events:{onReady:()=>ok(player),onStateChange:e=>{if(e.data===1)a.pause()},onError:()=>note('Ce morceau refuse la lecture hors de YouTube.')}})};
+   events:{onReady:()=>ok(player),onStateChange:e=>{if(e.data===1){a.pause();rating()}},onError:()=>note('Ce morceau refuse la lecture hors de YouTube.')}})};
   script('https://www.youtube.com/iframe_api').catch(()=>{ready=null;note('Pas de connexion internet.');ko()});
  }));
 }
@@ -22,6 +22,23 @@ function parse(text){
  return list||v?{list,v}:null;
 }
 window.parseYouTube=parse;
+const current=()=>player&&player.getVideoData&&player.getVideoData().video_id;
+const showLike=v=>{$('like').setAttribute('aria-pressed',v);$('like').textContent=v?'♥ Aimé':'♡ J’aime'};
+async function rating(){
+ const id=current();showLike(false);if(!token||!id)return;
+ try{const j=await api('videos/getRating',{id});if(id===current())showLike(j.items?.[0]?.rating==='like')}catch(e){}
+}
+$('like').onclick=async()=>{
+ const id=current();
+ if(!id)return note('Lance d’abord un morceau.');
+ if(!token)return note('Connecte-toi d’abord avec « Voir mes playlists ».');
+ const liked=$('like').getAttribute('aria-pressed')==='true';
+ try{
+  const r=await fetch('https://www.googleapis.com/youtube/v3/videos/rate?'+new URLSearchParams({id,rating:liked?'none':'like'}),{method:'POST',headers:{Authorization:'Bearer '+token}});
+  if(!r.ok)throw new Error(r.status);
+  if(id===current())showLike(!liked);note('');
+ }catch(e){note('YouTube a refusé. Reconnecte-toi.')}
+};
 $('share').onclick=async()=>{
  const d=player&&player.getVideoData&&player.getVideoData();
  if(!d||!d.video_id)return note('Lance d’abord un morceau.');
@@ -70,8 +87,8 @@ $('login').onclick=()=>{
  const id=$('cid').value.trim();
  if(!id)return note('Il manque la clé Google (voir « Réglage Google » en bas).');
  if(!window.google){loadGis();return note('Connexion à Google… touche à nouveau le bouton.')}
- google.accounts.oauth2.initTokenClient({client_id:id,scope:'https://www.googleapis.com/auth/youtube.readonly',
-  callback:r=>{if(r.access_token){token=r.access_token;library()}else note('Connexion annulée.')},
+ google.accounts.oauth2.initTokenClient({client_id:id,scope:'https://www.googleapis.com/auth/youtube.force-ssl',
+  callback:r=>{if(r.access_token){token=r.access_token;library();rating()}else note('Connexion annulée.')},
   error_callback:()=>note('Connexion annulée.')}).requestAccessToken();
 };
 })();
