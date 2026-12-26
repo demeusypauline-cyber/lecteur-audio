@@ -955,37 +955,69 @@ async function sync(quiet){
 // watch : [{id, handle, name, dirs:{chemin:{on, n}}, seen:[chemin/fichier]}], dans une base à part.
 let watch=[],watchDb=null,scanning=false,locked=[];
 const SOUND=/\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba)$/i;
+const OTHER=/\.(mp4|webm|mka|mkv|wma|aiff?|ape|m4b|amr|3gp)$/i; // peut-être de la musique, mais pas pris : signalés dans le bilan
 const watchStore=m=>watchDb.transaction('d',m).objectStore('d');
 const keepWatch=w=>new Promise((ok,ko)=>{const q=watchStore('readwrite').put(w).transaction;q.oncomplete=ok;q.onabort=()=>ko(q.error)});
 {const r=indexedDB.open('dossiers',1);r.onupgradeneeded=()=>r.result.createObjectStore('d',{keyPath:'id'});
  r.onsuccess=()=>{watchDb=r.result;watchStore('readonly').getAll().onsuccess=e=>{watch=e.target.result;drawWatch();scan()}}}
+const savedOf=key=>new Promise((ok,ko)=>{const q=store('readonly').get(key);q.onsuccess=()=>ok(q.result);q.onerror=()=>ko(q.error)});
 async function* sounds(dir,path=''){
  const subs=[];
- for await(const h of dir.values()){if(h.name.startsWith('.'))continue;if(h.kind==='directory')subs.push(h);else if(SOUND.test(h.name))yield [path,h]}
+ for await(const h of dir.values()){if(h.name.startsWith('.'))continue;if(h.kind==='directory')subs.push(h);else if(SOUND.test(h.name))yield [path,h];else if(OTHER.test(h.name))yield [path,h,true]}
  if(path.split('/').length<8)for(const h of subs)try{yield* sounds(h,path?path+'/'+h.name:h.name)}catch(e){} // dossier protégé par Android
 }
+// Fichier enregistré depuis le lecteur puis retrouvé dans un dossier : même taille et même nom.
+const outName=t=>{const p=parts(t);return [p.artist,p.title].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|]/g,'_')};
+const twinOf=f=>{const name=f.name.replace(/\.[^.]+$/,'').replace(/ \(\d+\)$/,'');return files.some(x=>x.rev&&x.file.size===f.size&&(x.name===name||outName(x)===name))};
+// Où est passé chaque fichier trouvé : affiché dans les paramètres.
+let tally=json('bilan',null);
+function drawTally(){
+ const joined=files.filter(t=>t.orig).length,l=['Ta liste : '+many(all().length,'titre')+' = '+many(files.length,'fichier')+(joined?' (dont '+joined.toLocaleString('fr')+' fusionnés avec YouTube)':'')+' + '+live().length.toLocaleString('fr')+' titres YouTube seuls'];
+ if(tally){
+  const b=tally,add=(n,t)=>{if(n)l.push('• '+n.toLocaleString('fr')+' '+t)};
+  l.push('Trouvés dans tes dossiers : '+many(b.all,'fichier'));
+  add(b.ok,'dans le lecteur');add(b.twice,'en double (même nom et même taille)');add(b.off,'dans des dossiers non cochés ci-dessus');add(b.gone,'déjà présents sous un autre nom, ou retirés du lecteur');add(b.wait,'pas encore ajoutés');add(b.bad,'illisibles');add(b.other,'dans un autre format (vidéo, WMA…), non pris');
+  if(b.full)l.push('Il n’y a plus assez de place sur cet appareil pour la suite.');
+ }
+ if(locked.length)l.push('Dossiers à autoriser à nouveau : '+locked.map(w=>w.name).join(', '));
+ $('tally').textContent=l.join('\n');
+}
 async function scan(){
- if(!db||!watchDb||scanning)return;scanning=true;let added=0,full=false;const fresh=[];locked=[];
+ if(!db||!watchDb||scanning)return;scanning=true;let added=0,full=false;const sum={all:0,ok:0,twice:0,off:0,gone:0,wait:0,bad:0,other:0},had=new Set();const fresh=[];locked=[];
  for(const w of watch){
   if(await w.handle.queryPermission({mode:'read'})!=='granted'){locked.push(w);continue}
-  const count={},seen=new Set(w.seen);
+  const count={},seen=new Set(w.seen),every=[],bad=new Set();let new_=0;
   try{
-   for await(const [path,h] of sounds(w.handle)){
-    count[path]=(count[path]||0)+1;const at=path+'/'+h.name;
+   for await(const [path,h,odd] of sounds(w.handle)){
+    if(odd){sum.other++;continue}
+    every.push([path,path+'/'+h.name]);count[path]=(count[path]||0)+1;const at=path+'/'+h.name;
+    if(seen.has(at)&&w.keys?.[at]&&!files.some(x=>x.key===w.keys[at])){ // avant la version 70, un fichier de même taille qu'un autre était ignoré : on le reprend
+     const k=w.keys[at],i=k.lastIndexOf('|'),old={name:k.slice(0,i),size:+k.slice(i+1)};if(files.some(x=>x.rev&&x.file.size===old.size)&&!twinOf(old))seen.delete(at)}
     if(full||!w.dirs[path]?.on||seen.has(at))continue;
-    let f;try{f=await h.getFile();if(!f.size||Date.now()-f.lastModified<8000)continue; // encore en téléchargement
-     f=new File([await f.arrayBuffer()],f.name,{type:f.type||'audio/mpeg',lastModified:f.lastModified})}catch(e){continue}
-    // copie complète : l'original peut ensuite être supprimé du téléphone
-    const t={key:f.name+'|'+f.size,name:f.name.replace(/\.[^.]+$/,''),file:f,at:Date.now()};
-    if(!files.some(x=>x.key===t.key||x.rev&&x.file.size===f.size)){try{await saveFile(t)}catch(e){full=true;continue}files.push(t);added++;if(added%10===0)$('wstat').textContent=many(added,'nouveau titre').replace('nouveau titres','nouveaux titres')+'…'}
-    seen.add(at);w.keys={...w.keys,[at]:t.key};
+    let f;try{f=await h.getFile()}catch(e){bad.add(at);continue}
+    if(!f.size||Date.now()-f.lastModified<8000)continue; // encore en téléchargement
+    const key=f.name+'|'+f.size;
+    if(!files.some(x=>x.key===key)&&!twinOf(f)){
+     // copie complète : l'original peut ensuite être supprimé du téléphone
+     try{f=new File([await f.arrayBuffer()],f.name,{type:f.type||'audio/mpeg',lastModified:f.lastModified})}catch(e){bad.add(at);continue}
+     const t={key,name:f.name.replace(/\.[^.]+$/,''),file:f,at:Date.now()};
+     try{await saveFile(t);t.file=(await savedOf(key))?.file||f}catch(e){full=true;continue} // version rangée sur l'appareil : la mémoire est libérée
+     files.push(t);added++;new_++;if(added%10===0)$('wstat').textContent='Ajout de tes fichiers : '+added.toLocaleString('fr')+'…';if(added%100===0)draw();
+    }
+    seen.add(at);(w.keys||={})[at]=key;
+    if(new_>=25){new_=0;w.seen=[...seen];await keepWatch(w)} // interrompu, il reprendra ici
    }
    for(const p in w.dirs)w.dirs[p].n=count[p]||0;
    for(const p in count)if(!w.dirs[p]){w.dirs[p]={on:false,n:count[p]};fresh.push([w,p])}
    w.seen=[...seen];await keepWatch(w);
+   const have=new Set(files.map(t=>t.key));sum.all+=every.length;
+   for(const [p,at] of every){const k=w.keys?.[at];
+    if(k&&have.has(k)||seen.has(at)&&!k){if(k&&had.has(k))sum.twice++;else sum.ok++;if(k)had.add(k)}
+    else if(bad.has(at))sum.bad++;else if(!w.dirs[p]?.on)sum.off++;else if(seen.has(at))sum.gone++;else sum.wait++}
   }catch(e){w.gone=e.name==='NotFoundError'}
  }
  if(watch.length&&!locked.length)set('scan-at',Date.now());
+ if(watch.length&&!locked.length){tally={...sum,all:sum.all+sum.other,full};set('bilan',JSON.stringify(tally))}
  scanning=false;if(added){draw();measure();syncSoon();say(added>1?added+' nouveaux titres ajoutés':'1 nouveau titre ajouté')}
  if(full)say('Pas assez de place sur cet appareil : certains fichiers n’ont pas été ajoutés.');
  drawWatch();if(fresh.length)askDirs(fresh);
@@ -1035,7 +1067,7 @@ function canDelete(w){
 function drawWatch(){
  $('wadd').hidden=!window.showDirectoryPicker;$('wno').hidden=!!window.showDirectoryPicker;
  $('wallow').hidden=!locked.length;$('hallow').hidden=!locked.length||Date.now()-(+get('scan-at')||0)<864e5; // sur l'accueil, un rappel par jour au plus
- $('wstat').textContent='';
+ if(!scanning)$('wstat').textContent='';drawTally();
  $('wlist').replaceChildren(...watch.flatMap(w=>{
   const rows=Object.keys(w.dirs).sort().flatMap(p=>[dirRow(w,p,async v=>{w.dirs[p].on=v;await keepWatch(w);drawWatch();if(v)scan()}),...(script_()&&toClean(w,p).length?[cleanRow(w,p)]:[])]),p=document.createElement('p'),b=document.createElement('button'),n=document.createElement('span'),[safe,wait]=canDelete(w);
   p.className='hint';p.textContent=w.gone?'Dossier « '+w.name+' » introuvable : il a été déplacé ou supprimé.':!rows.length?'« '+w.name+' » : aucun fichier audio pour le moment.':!safe&&!wait?'':!script_()?many(safe+wait,'titre')+' gardés dans le lecteur, sur cet appareil seulement.':wait?many(wait,'titre')+' en attente de synchronisation : ne supprime pas encore les originaux.':'Tout est dans le lecteur et dans ton Drive ('+many(safe,'titre')+') : '+'tu peux supprimer les originaux.';
@@ -1317,7 +1349,7 @@ for(const b of document.querySelectorAll('.pback'))b.onclick=back;
 $('sartist').onclick=()=>openPage('artist',artistKey(picked));
 $('salbum').onclick=()=>openPage('album',albumKey(picked));
 $('old').onclick=()=>$('sync').click();
-$('gear').onclick=()=>show('settings');
+$('gear').onclick=()=>{drawTally();show('settings')};
 $('sclose').onclick=back;
 $('nmore').onclick=()=>cur&&sheet(cur);
 // Grand bouton : pause ou reprise s'il y a un titre en cours, sinon lecture de la liste.

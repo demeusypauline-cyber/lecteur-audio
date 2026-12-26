@@ -385,3 +385,4 @@ body.over #toast{bottom:calc(16px + var(--safe))}
 
 /* Remplacement automatique */
 #hpair{margin:8px 0 12px;min-height:40px;padding:0 18px;font-size:14px}#hpair[hidden]{display:none}#pairsheet .hint{margin:12px 0 0}#pairsheet .pill{justify-content:center;color:#000;margin-top:12px;background:var(--rose)}#pairsheet #pnot{background:#ffffff1f;color:#fff}#flist .pill{width:auto;flex:none;min-height:40px;padding:0 14px;font-size:13px;background:#ffffff1f;color:#fff}#flist li{gap:8px}
+#tally{white-space:pre-line}
