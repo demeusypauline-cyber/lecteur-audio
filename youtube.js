@@ -3,7 +3,7 @@
 let player=null,ready=null,token=null;
 const note=t=>$('ymsg').textContent=t;
 const script=src=>new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>{s.remove();ko()};document.head.append(s)});
-const tab=y=>{$('yt-view').hidden=!y;$('files-view').hidden=y;$('tabY').setAttribute('aria-selected',y);$('tabF').setAttribute('aria-selected',!y);
+const tab=y=>{$('yt-view').hidden=!y;$('files-view').hidden=y;document.querySelector('h1').textContent=y?'YouTube':'Ma musique';mini();$('tabY').setAttribute('aria-selected',y);$('tabF').setAttribute('aria-selected',!y);
  if(!y&&player&&player.pauseVideo)player.pauseVideo()};
 $('tabF').onclick=()=>tab(false);$('tabY').onclick=()=>tab(true);
 function getPlayer(){
@@ -58,7 +58,7 @@ async function library(){
   const likes=(await api('channels',{part:'contentDetails',mine:true})).items?.[0]?.contentDetails.relatedPlaylists.likes;
   const rows=(likes?[{id:likes,snippet:{title:'Vidéos aimées'}}]:[]).concat(mine);
   $('pl').replaceChildren(...rows.map(x=>{const li=document.createElement('li'),b=document.createElement('button');
-   b.className='t';b.textContent=x.snippet.title;b.onclick=()=>play(x.id);li.append(b);return li}));
+   b.className='t';const src=x.snippet.thumbnails?.default?.url;let pic;if(src){pic=new Image();pic.src=src;pic.alt='';pic.className='art'}else pic=art(x.snippet.title);b.append(pic,x.snippet.title);b.onclick=()=>play(x.id);li.append(b);return li}));
   note(rows.length?'':'Aucune playlist sur ce compte.');
  }catch(e){note('Google a refusé la demande ('+e.message+').')}
 }
