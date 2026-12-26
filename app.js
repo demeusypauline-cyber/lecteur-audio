@@ -297,8 +297,8 @@ const script=src=>new Promise((ok,ko)=>{const s=document.createElement('script')
 function getPlayer(){
  return ready||(ready=new Promise((ok,ko)=>{
   window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{playsinline:1,rel:0,controls:0,iv_load_policy:3},
-   events:{onReady:()=>ok(player),
-    onStateChange:e=>{if(!cur?.id)return;if(e.data===1){player.unloadModule?.('captions');a.pause();player.setPlaybackRate?.(+$('rate').value)}if(e.data===0)ended();ui()},
+   events:{onReady:()=>ok(player),onAutoplayBlocked:()=>say('Appuie sur Lecture pour reprendre.'),
+    onStateChange:e=>{if(!cur?.id)return;if(e.data===1){retry=false;player.unloadModule?.('captions');a.pause();player.setPlaybackRate?.(+$('rate').value)}if(e.data===0)ended();ui()},
     onError:e=>say([101,150].includes(e.data)?'Ce titre refuse la lecture hors de YouTube.':e.data===100?'Ce titre n’existe plus sur YouTube.':'YouTube ne peut pas lire ce titre (erreur '+e.data+').')}})};
   script('https://www.youtube.com/iframe_api').catch(()=>{ready=null;say('Pas de connexion internet : seuls tes fichiers peuvent être lus.');ko()});
  }));
@@ -312,7 +312,9 @@ const seek=s=>{if(!cur)return;const v=Math.max(0,Math.min(length(),s));if(cur.id
 // ---------- lecture commune ----------
 let url=null,resume=false;
 function savePos(){if(cur?.file&&a.currentTime>0)set('pos:'+cur.key,a.ended?0:a.currentTime)}
-async function load(t,go){
+let startAt=0;
+async function load(t,go,at=0){
+ startAt=at;retry=false;
  heard=content=posAt=0;counted=won=false;
  savePos();cur=t;atKey=t.key;say('');set('last',t.key);
  a.pause();if(player?.pauseVideo)player.pauseVideo();
@@ -321,7 +323,7 @@ async function load(t,go){
  showLike(false);
  if(t.id){
   a.removeAttribute('src');a.load();ui();mark();
-  try{const p=await getPlayer();if(cur!==t)return;go?p.loadVideoById(t.id):p.cueVideoById(t.id);rating()}catch(e){}
+  try{const p=await getPlayer();if(cur!==t)return;go?p.loadVideoById(t.id,at):p.cueVideoById(t.id,at);rating()}catch(e){}
  }else{
   if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(t.file);a.src=url;a.playbackRate=+$('rate').value;
   if(go)a.play().catch(()=>say('Appuie sur Lecture.'));
@@ -367,7 +369,7 @@ setInterval(()=>{if(cur?.id)ui()},500);
 let last=0;
 a.ontimeupdate=()=>{if(cur?.file){ui();if(Date.now()-last>3000){last=Date.now();savePos()}}};
 a.onloadedmetadata=()=>{const p=+get('pos:'+cur.key);if(resume&&p<a.duration-2)a.currentTime=p;resume=false;ui()};
-a.onplay=ui;a.onpause=()=>{savePos();ui()};a.onended=ended;
+a.onplay=()=>{retry=false;ui()};a.onpause=()=>{savePos();ui()};a.onended=ended;
 a.onerror=()=>{if(cur?.file&&a.getAttribute('src'))say('Ce fichier ne peut pas être lu.')};
 $('play').onclick=$('mplay').onclick=toggle;
 $('prev').onclick=()=>step(-1);$('next').onclick=$('mnext').onclick=skip;
@@ -411,7 +413,24 @@ function remove(t){
  if(cur===t){a.pause();a.removeAttribute('src');a.load();cur=null;ui();if(layers.includes('np'))back()}
  draw();
 }
-const restore=()=>{const t=all().find(t=>t.key===get('last'));if(!cur&&t){queue=all();resume=true;load(t,false)}};
+// Page rechargée : on retrouve la liste, l'ordre, le titre et l'endroit, et la musique repart si elle jouait.
+let kept=json('session',null),keptQueue=null,retry=false;
+function keep(){
+ if(!cur)return;const k=l=>l.map(t=>t.key);
+ set('session',JSON.stringify({at:Date.now(),on:playing()||retry,key:cur.key,pos:inAd()?posAt:time()||startAt,atKey,q:k(queue),up:k(upnext),mix:mixFor===queue?k(mixed):null,from:$('from').textContent,n:[heard,content,counted,won]}));
+}
+addEventListener('pagehide',keep);document.addEventListener('visibilitychange',()=>{if(document.hidden)keep()});
+function keptLists(){
+ const by=new Map(all().map(t=>[t.key,t])),l=k=>(k||[]).map(x=>by.get(x)).filter(Boolean);
+ queue=keptQueue=l(kept.q);upnext=l(kept.up);if(kept.mix){mixed=l(kept.mix);mixFor=queue}else mixFor=null;
+}
+const restore=()=>{
+ if(cur){if(kept&&keptQueue&&queue===keptQueue)keptLists();return} // les fichiers du téléphone arrivent après
+ const t=all().find(t=>t.key===(kept?.key||get('last')));if(!t)return;
+ if(kept?.key!==t.key||!kept.q?.length){kept=null;queue=all();resume=true;load(t,false);return}
+ const go=kept.on&&Date.now()-kept.at<6e4&&performance.getEntriesByType('navigation')[0]?.type==='reload';
+ keptLists();$('from').textContent=kept.from;resume=true;load(t,go,kept.pos||0);retry=go;atKey=kept.atKey;[heard,content,counted,won]=kept.n;posAt=kept.pos||0;
+};
 try{
  const r=indexedDB.open('lecteur',1);
  r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'key'});
@@ -555,10 +574,16 @@ $('sync').onclick=()=>{
  const id=$('cid').value.trim();
  if(!id)return say('Il manque la clé Google : colle-la dans les paramètres.');
  if(!window.google){loadGis();return say('Connexion à Google… touche à nouveau le bouton.')}
+ // Google passe devant le lecteur et YouTube se coupe : on relance au retour.
+ const was=playing(),who=cur,again=()=>{
+  if(!was||cur!==who)return;
+  const go=()=>{if(cur===who&&!playing())who.id?player.playVideo():a.play().catch(()=>{})};
+  document.hidden?document.addEventListener('visibilitychange',go,{once:true}):setTimeout(go,300);
+ };
  google.accounts.oauth2.initTokenClient({client_id:id,scope:'https://www.googleapis.com/auth/youtube.force-ssl',
   callback:r=>{if(!r.access_token)return say('Connexion refusée : '+(r.error||'inconnue'));
-   token=r.access_token;set('yt-token',JSON.stringify({t:token,end:Date.now()+((+r.expires_in||3600)-60)*1000}));sync()},
-  error_callback:e=>say('Fenêtre Google : '+(e?.type||'erreur'))}).requestAccessToken();
+   again();token=r.access_token;set('yt-token',JSON.stringify({t:token,end:Date.now()+((+r.expires_in||3600)-60)*1000}));sync()},
+  error_callback:e=>{again();say('Fenêtre Google : '+(e?.type||'erreur'))}}).requestAccessToken();
 };
 
 // ---------- J’aime, partage, ajout par lien ----------
