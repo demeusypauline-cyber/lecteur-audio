@@ -546,7 +546,7 @@ async function load(t,go,at=0){
  savePos();cur=t;atKey=t.key;say('');set('last',t.key);
  a.pause();if(player?.pauseVideo)player.pauseVideo();
  $('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;art(t,$('mart'));{const c=document.querySelector('.cover'),p=picOf(t)||(t.orig?'https://i.ytimg.com/vi/'+t.orig.id+'/mqdefault.jpg':'');c.textContent='';if(p){const i=new Image();i.alt='';i.src=p;c.append(i)}}
- if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:t.name});
+ syncMediaSession(true);
  showLike(false);
  if(t.id){
   a.removeAttribute('src');a.load();ui();mark();
@@ -590,6 +590,7 @@ function ui(){
  for(const k of ['artist','album'])icon($(k).querySelector('.pgo'),p&&$(k).group===queue?'pause':'play');
  const t=cur?time():0,n=cur?length():0,v=n?t/n*1000:0;
  $('cur').textContent=fmt(t);$('dur').textContent=fmt(n);$('seek').value=v;$('seek').style.setProperty('--p',v/10+'%');$('bar').style.width=v/10+'%';
+ syncMediaSession();
  place();
 }
 setInterval(()=>{if(cur?.id)ui()},500);
