@@ -12,7 +12,7 @@ const all=()=>files.concat(yt).sort((x,y)=>x.name.localeCompare(y.name,'fr',{sen
 
 function art(t,el=document.createElement('span')){
  el.className='art';el.textContent='';el.style.background='';
- if(t.thumb){const i=new Image();i.src=t.thumb;i.alt='';i.className='art';el.append(i);return el}
+ if(t.thumb){const i=new Image();i.loading='lazy';i.src=t.thumb;i.alt='';i.className='art';el.append(i);return el}
  let h=0;for(const c of t.name)h=(h*31+c.charCodeAt(0))%55;
  el.textContent=(t.name[0]||'♪').toUpperCase();el.style.background=`linear-gradient(145deg,hsl(${300+h} 55% 62%),hsl(${300+h} 50% 28%))`;return el;
 }
@@ -153,26 +153,27 @@ async function api(path,params,method='GET'){
 }
 async function pages(path,params){
  let out=[],page='';
- do{const j=await api(path,{maxResults:50,...params,...(page&&{pageToken:page})});out=out.concat(j.items||[]);page=j.nextPageToken}while(page&&out.length<1000);
+ do{const j=await api(path,{maxResults:50,...params,...(page&&{pageToken:page})});out=out.concat(j.items||[]);page=j.nextPageToken}while(page&&out.length<10000);
  return out;
 }
 const track=(id,sn)=>({key:'yt:'+id,id,name:sn.title,thumb:sn.thumbnails?.default?.url});
 async function sync(){
  try{say('Récupération de tes titres aimés…');
-  const likes=(await api('channels',{part:'contentDetails',mine:true})).items?.[0]?.contentDetails.relatedPlaylists.likes;
-  if(!likes)return say('Aucune chaîne YouTube sur ce compte.');
-  const items=(await pages('playlistItems',{part:'snippet',playlistId:likes})).filter(x=>x.snippet.thumbnails?.default); // ni privées ni supprimées
-  // parmi les vidéos aimées, on ne garde que la catégorie Musique
-  const music=new Set();
-  for(let k=0;k<items.length;k+=50){
-   const j=await api('videos',{part:'snippet',id:items.slice(k,k+50).map(x=>x.snippet.resourceId.videoId).join()});
-   for(const v of j.items||[])if(v.snippet.categoryId==='10')music.add(v.id);
+  const liste=id=>pages('playlistItems',{part:'snippet',playlistId:id});
+  // « LM » = les titres aimés de YouTube Music ; si Google ne la donne pas, on prend toutes les vidéos aimées.
+  let items=[],source='YouTube Music';
+  try{items=await liste('LM')}catch(e){if(!token)throw e}
+  if(!items.length){
+   const likes=(await api('channels',{part:'contentDetails',mine:true})).items?.[0]?.contentDetails.relatedPlaylists.likes;
+   if(!likes)return say('Aucune chaîne YouTube sur ce compte.');
+   items=await liste(likes);source='vidéos aimées';
   }
-  const found=new Map(items.map(x=>[x.snippet.resourceId.videoId,x]).filter(([id])=>music.has(id)).map(([id,x])=>[id,track(id,x.snippet)]));
-  const n=found.size;
+  const found=new Map();
+  for(const x of items)if(x.snippet.thumbnails?.default){const id=x.snippet.resourceId.videoId;found.set(id,track(id,x.snippet))} // ni privées ni supprimées
+  const n=found.size,absents=items.length-n;
   for(const t of yt)if(t.link&&!found.has(t.id))found.set(t.id,t); // les titres ajoutés par lien restent
   yt=[...found.values()];set('yt-tracks',JSON.stringify(yt));
-  draw();say(n+' titre(s) aimé(s) dans ta musique.');
+  draw();say(n+' titre(s) récupéré(s) ('+source+'), '+absents+' indisponible(s) ou en double.');
  }catch(e){say(token?'YouTube a refusé : '+e.message:'Session Google terminée : touche « Actualiser » à nouveau.')}
 }
 // Préchargé pour que la fenêtre Google s'ouvre directement au toucher.
