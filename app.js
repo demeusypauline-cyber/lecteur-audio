@@ -12,7 +12,7 @@ const all=()=>files.concat(yt).sort((x,y)=>x.name.localeCompare(y.name,'fr',{sen
 
 function art(t,el=document.createElement('span')){
  el.className='art';el.textContent='';el.style.background='';
- if(t.thumb){const i=new Image();i.loading='lazy';i.src=t.thumb;i.alt='';i.className='art';el.append(i);return el}
+ if(t.thumb){const i=new Image();i.loading='lazy';i.src=t.id?'https://i.ytimg.com/vi/'+t.id+'/mqdefault.jpg':t.thumb;i.alt='';i.className='art';el.append(i);return el}
  let h=0;for(const c of t.name)h=(h*31+c.charCodeAt(0))%55;
  el.textContent=(t.name[0]||'♪').toUpperCase();el.style.background=`linear-gradient(145deg,hsl(${300+h} 55% 62%),hsl(${300+h} 50% 28%))`;return el;
 }
