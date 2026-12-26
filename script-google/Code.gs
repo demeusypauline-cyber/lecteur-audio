@@ -48,7 +48,13 @@ function noter(id, note) {
   return { note: note };
 }
 
-// Une des trois listes de J'aime, en entier : [id, titre, chaîne, disponible].
+// Le nom de l'album est écrit dans la description des morceaux officiels.
+function album(d) {
+  var m = /^Provided to YouTube by .+\r?\n\r?\n.+ · .+\r?\n\r?\n(.+)/.exec(d || '');
+  return m ? m[1].trim() : '';
+}
+
+// Une des trois listes de J'aime, en entier : [id, titre, chaîne, disponible, album].
 function likes(source) {
   var liste = 'LM';
   if (source === 'videos') {
@@ -70,7 +76,7 @@ function likes(source) {
     (r.items || []).forEach(function (x) {
       var s = x.snippet;
       var id = s.resourceId ? s.resourceId.videoId : x.id;
-      titres.push([id, s.title, s.videoOwnerChannelTitle || s.channelTitle || '', s.thumbnails && s.thumbnails['default'] ? 1 : 0]);
+      titres.push([id, s.title, s.videoOwnerChannelTitle || s.channelTitle || '', s.thumbnails && s.thumbnails['default'] ? 1 : 0, album(s.description)]);
     });
     page = r.nextPageToken;
   } while (page && titres.length < 10000);
