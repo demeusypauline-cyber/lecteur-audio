@@ -3,7 +3,7 @@ const $=i=>document.getElementById(i),a=$('a');
 const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}},set=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 const json=(k,d)=>{try{return JSON.parse(get(k))||d}catch(e){return d}};
 const fmt=s=>{s=Math.floor(s||0);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(s%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+x:m+':'+x};
-const say=t=>{$('msg').textContent=t;$('msg2').textContent=t};
+const say=t=>{for(const e of document.querySelectorAll('.say'))e.textContent=t};
 const PLAY='M8 5v14l11-7z',PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 
 let files=[],yt=json('yt-tracks',[]);
@@ -46,6 +46,10 @@ async function measure(){
 }
 function draw(){
  const rows=found();
+  const q=$('q').value.trim();$('empty').hidden=rows.length>0;
+ $('empty').querySelector('.big').textContent=q?'Aucun résultat':'Ta musique apparaîtra ici';
+ $('empty').querySelector('p+p').textContent=q?'Essaie un autre titre ou auteur.':'Ajoute des fichiers, ou tes titres aimés depuis les réglages.';
+ $('empty').querySelector('.pill').hidden=!!q;
  $('old').hidden=!yt.some(t=>!t.link&&!t.dur&&!t.artist);
  $('count').textContent=rows.length+' titre'+(rows.length>1?'s':'');
  $('list').replaceChildren(...rows.map(t=>{
@@ -124,7 +128,7 @@ function place(){
  else v.removeAttribute('style');
 }
 function ui(){
- $('mini').hidden=!cur;$('ytacts').hidden=!cur?.id;
+ $('mini').hidden=!cur;$('like').hidden=$('share').hidden=!cur?.id;
  const p=!!cur&&playing();
  $('play').classList.toggle('on',p);$('play').setAttribute('aria-label',p?'Pause':'Lecture');
  $('mplay').querySelector('path').setAttribute('d',p?PAUSE:PLAY);
@@ -144,7 +148,9 @@ $('back').onclick=()=>seek(time()-10);$('fwd').onclick=()=>seek(time()+10);
 $('seek').oninput=e=>{seek(e.target.value/1000*length());e.target.style.setProperty('--p',e.target.value/10+'%')};
 $('rate').value=get('rate')||'1';
 $('rate').onchange=e=>{set('rate',e.target.value);a.playbackRate=+e.target.value;player?.setPlaybackRate?.(+e.target.value)};
-for(const id of ['shuf','rep']){$(id).setAttribute('aria-pressed',get(id)==='1');$(id).onclick=()=>{const v=!on(id);$(id).setAttribute('aria-pressed',v);set(id,v?'1':'0')}}
+const flag=(id,v)=>{for(const e of id==='shuf'?['shuf','lshuf']:[id])$(e).setAttribute('aria-pressed',v);set(id,v?'1':'0')};
+for(const id of ['shuf','rep']){flag(id,get(id)==='1');$(id).onclick=()=>flag(id,!on(id))}
+$('lshuf').onclick=()=>flag('shuf',!on('shuf'));
 function openNp(){if($('np').hidden){$('np').hidden=false;history.pushState(1,'')}}
 $('open').onclick=()=>{openNp();ui()};
 $('close').onclick=()=>history.back();
@@ -245,7 +251,7 @@ $('sync').onclick=()=>{
 };
 
 // ---------- J’aime, partage, ajout par lien ----------
-const showLike=v=>{$('like').setAttribute('aria-pressed',v);$('like').textContent=v?'♥ Aimé':'♡ J’aime'};
+const showLike=v=>$('like').setAttribute('aria-pressed',v);
 async function rating(){
  const id=cur?.id;if(!token||!id)return;
  try{const j=await api('videos/getRating',{id});if(id===cur?.id)showLike(j.items?.[0]?.rating==='like')}catch(e){}
@@ -269,11 +275,14 @@ async function share(t){
 $('q').oninput=draw;
 $('sort').value=get('sort')||'recent';$('sort').onchange=e=>{set('sort',e.target.value);draw()};
 $('old').onclick=()=>$('sync').click();
-$('gear').onclick=()=>{$('settings').hidden=!$('settings').hidden};
-$('mix').onclick=()=>{const r=found();if(!r.length)return;queue=r;seen=[];$('shuf').setAttribute('aria-pressed',true);set('shuf','1');load(r[Math.floor(Math.random()*r.length)],true)};
+$('gear').onclick=()=>{$('settings').hidden=false;history.pushState(3,'');place()};
+$('sclose').onclick=()=>history.back();
+addEventListener('popstate',()=>{$('settings').hidden=true});
+$('nmore').onclick=()=>cur&&sheet(cur);
+$('mix').onclick=()=>{const r=found();if(!r.length)return;queue=r;seen=[];load(r[on('shuf')?Math.floor(Math.random()*r.length):0],true)};
 let picked=null;
 function sheet(t){
- picked=t;$('stitle').textContent=parts(t).title;
+ picked=t;$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t);art(t,$('sart'));
  $('sshare').hidden=!t.id;$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
  $('sheet').hidden=false;if(cur?.id&&playing())player.pauseVideo();place();
 }

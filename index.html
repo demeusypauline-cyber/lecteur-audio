@@ -118,52 +118,83 @@ li .x{flex:none;font-size:20px}
 #report{white-space:pre-line}
 li .lbl .n{font-size:14px}li .lbl .s{font-size:12px}
 #old{margin-bottom:12px;width:100%;white-space:normal;padding:10px 16px}
+/* mise en page façon lecteur de musique */
+button.icon,label.icon{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;min-width:48px;flex:none;background:none;border:0;border-radius:50%;cursor:pointer;color:var(--ink);padding:0}
+label.icon input{position:absolute;opacity:0;width:1px;height:1px}
+.head{gap:2px}.head>div{flex:1}
+.search{display:flex;align-items:center;gap:10px;background:var(--high);border-radius:8px;padding:0 12px;margin-bottom:8px}
+.search svg{width:22px;height:22px;color:var(--soft)}
+.search #q{background:none;margin:0;padding:0;border-radius:0}
+.bar2{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.bar2 #sort{background:none;border:0;appearance:none;margin:0 auto 0 0;padding:0;color:var(--soft);font-weight:600;font-size:13px;text-align:left}
+.bar2 #mix{width:56px;height:56px}
+.toggle{position:relative;color:var(--soft)}
+.toggle[aria-pressed=true]{color:var(--rose);background:none}
+.btns .toggle[aria-pressed=true]::after,#lshuf[aria-pressed=true]::after{content:'';position:absolute;bottom:3px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--rose)}
+#like svg{fill:none;stroke:currentColor;stroke-width:2}#like[aria-pressed=true] svg{fill:currentColor}
+#empty{text-align:center;padding:40px 12px;color:var(--soft)}
+#empty .big{font-size:20px;font-weight:800;color:var(--ink);margin-bottom:4px}
+.pill{display:inline-flex;align-items:center;min-height:48px;padding:0 24px;border-radius:999px;background:var(--ink);color:#111;font-weight:700;cursor:pointer}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.topbar span{font-size:13px;font-weight:700}.topbar i{width:48px}
+.who{display:flex;align-items:center;gap:8px;margin-bottom:8px}.who>div{flex:1;min-width:0}
+.who #now{margin:0;text-align:left}.who #by{margin:0}
+.btns .toggle{flex:none}
+.extra{display:flex;align-items:center;justify-content:space-between;margin-top:14px}
+.extra button.small,.extra select{color:var(--soft);font-size:13px;font-weight:600;background:none}
+#settings{position:fixed;inset:0;z-index:7;overflow:auto;background:var(--bg);margin:0;border-radius:0;padding:12px 16px 40px}
+.page{max-width:440px;margin:auto}
+#settings h2{font-size:17px;color:var(--ink);margin:26px 0 10px}
+.shead{display:flex;align-items:center;gap:12px;padding-bottom:12px;margin-bottom:6px;border-bottom:1px solid var(--high)}
+.shead .lbl{flex:1}.shead .n{font-weight:700}
+#sheet button{display:flex;align-items:center;gap:16px}
+#sheet button svg{width:22px;height:22px;color:var(--soft)}
 </style></head><body><main>
-<div class="head"><div><h1>Ma musique</h1><p id="count" class="small"></p></div><button id="gear" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10v2H4zm12-2h2v2h2v2h-2v2h-2zM4 16h4v2H4zm6-2h2v2h8v2h-8v2h-2z"/></svg></button></div>
-<div id="settings" hidden>
-<p>YouTube</p>
-<button id="sync" class="second wide">Actualiser mes titres aimés</button>
-<p id="report"></p>
-<p>Ajouter un titre par son lien YouTube</p>
-<form class="field" id="linkf"><input type="url" id="link" aria-label="Lien YouTube"><button class="main">Ajouter</button></form>
-<p>ID client OAuth Google</p>
-<div class="field"><input type="text" id="cid" aria-label="ID client OAuth" autocomplete="off"></div>
-<p>Version 22</p></div>
+<div class="head"><div><h1>Ma musique</h1><p id="count" class="small"></p></div>
+<label class="icon" aria-label="Ajouter des fichiers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></svg><input type="file" id="files" accept="audio/*" multiple></label>
+<button id="gear" class="icon" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.4-2.5 1a7.6 7.6 0 0 0-1.700-1L14.900 3h-4l-.4 3a7.600 7.600 0 0 0-1.700 1l-2.500-1-2 3.400L6.400 11a7.600 7.600 0 0 0 0 2l-2.100 1.600 2 3.400 2.500-1a7.600 7.600 0 0 0 1.700 1l.4 3h4l.4-3a7.600 7.600 0 0 0 1.700-1l2.500 1 2-3.400zM12.900 15.500a3.500 3.500 0 1 1 0-7 3.500 3.500 0 0 1 0 7z"/></svg></button></div>
 <button id="old" class="second" hidden>Ta liste est ancienne (sans auteur ni durée). Toucher pour actualiser.</button>
-<input type="search" id="q" placeholder="Rechercher un titre ou un auteur" aria-label="Rechercher">
-<div class="top">
- <label class="add">+ Fichiers<input type="file" id="files" accept="audio/*" multiple></label>
- <select id="sort" aria-label="Trier"><option value="recent">Récents</option><option value="title">Titre A-Z</option><option value="artist">Auteur A-Z</option></select>
- <button id="mix" aria-label="Lecture aléatoire"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
-</div>
-<p id="msg" role="status" class="small"></p>
+<div class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3a7 7 0 0 1 5.600 11.200l5.100 5.100-1.400 1.400-5.100-5.100A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg><input type="search" id="q" placeholder="Que veux-tu écouter ?" aria-label="Rechercher"></div>
+<div class="bar2"><select id="sort" aria-label="Trier"><option value="recent">↕ Récents</option><option value="title">↕ Titre A-Z</option><option value="artist">↕ Auteur A-Z</option></select>
+ <button id="lshuf" class="icon toggle" aria-pressed="false" aria-label="Aléatoire"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5l-1.800-1.800-4 4-1.400-1.400 4-4zM3 6.400 4.400 5l5.400 5.400-1.400 1.400zM15.200 13.800l4 4L21 16v5h-5l1.800-1.800-4-4zM3 17.600 17.600 3 19 4.400 4.400 19z"/></svg></button>
+ <button id="mix" aria-label="Lire la liste"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button></div>
+<div id="empty" hidden><p class="big"></p><p></p><label for="files" class="pill">Ajouter des fichiers</label></div>
+<p id="msg" role="status" class="say small"></p>
 <ul id="list"></ul>
 
 </main>
+<div id="settings" hidden><div class="page"><div class="topbar"><button id="sclose" class="icon" aria-label="Retour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 4 12l7 7 1.400-1.400L7.800 13H20v-2H7.800l4.600-4.600z"/></svg></button><span>Réglages</span><i></i></div>
+<p role="status" class="say small"></p><h2>YouTube</h2>
+<button id="sync" class="second wide">Actualiser mes titres aimés</button>
+<p id="report"></p>
+<h2>Ajouter un titre par son lien</h2>
+<form class="field" id="linkf"><input type="url" id="link" aria-label="Lien YouTube"><button class="main">Ajouter</button></form>
+<h2>Clé Google (ID client)</h2>
+<div class="field"><input type="text" id="cid" aria-label="ID client OAuth" autocomplete="off"></div>
+<p>Version 23</p></div></div>
 <div id="mini" class="mini" hidden><button id="open" class="open" aria-label="Ouvrir le morceau en cours"><span id="mart" class="art"></span><span class="lbl"><span id="mt" class="n mt"></span><span id="ms" class="s"></span></span></button><button id="mplay" aria-label="Lecture ou pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><div id="bar" class="bar"></div></div>
 <div id="np" class="np" hidden><div>
-<button id="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.400 8.600 12 13.200l4.600-4.600L18 10l-6 6-6-6z"/></svg></button>
+<div class="topbar"><button id="close" class="icon" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.400 8.600 12 13.200l4.600-4.600L18 10l-6 6-6-6z"/></svg></button><span>Ma musique</span><button id="nmore" class="icon" aria-label="Options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm0 6a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm0 6a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg></button></div>
 <div class="cover"></div>
 <div id="slot" hidden></div>
-<div id="now" class="title"></div>
-<div id="by"></div>
+<div class="who"><div><div id="now" class="title"></div><div id="by"></div></div><button id="like" class="icon toggle" aria-pressed="false" aria-label="J’aime"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-8-5.200-8-11.200A4.600 4.600 0 0 1 12 7a4.600 4.600 0 0 1 8 2.800C20 15.800 12 21 12 21z"/></svg></button></div>
 <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position">
 <div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
 <div class="btns">
- <button id="back" class="small" aria-label="Reculer de 10 secondes">−10</button>
+ <button id="shuf" class="toggle" aria-pressed="false" aria-label="Aléatoire"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 3h5v5l-1.800-1.800-4 4-1.400-1.400 4-4zM3 6.400 4.400 5l5.400 5.400-1.400 1.400zM15.200 13.800l4 4L21 16v5h-5l1.800-1.800-4-4zM3 17.600 17.600 3 19 4.400 4.400 19z"/></svg></button>
  <button id="prev" aria-label="Piste précédente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.500 6 8.500 6V6z"/></svg></button>
  <button id="play" class="play" aria-label="Lecture"><svg viewBox="0 0 24 24" aria-hidden="true" class="p1"><path d="M8 5v14l11-7z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="p2"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></button>
  <button id="next" aria-label="Piste suivante"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18l8.500-6L6 6v12zM16 6v12h2V6z"/></svg></button>
- <button id="fwd" class="small" aria-label="Avancer de 10 secondes">+10</button>
+ <button id="rep" class="toggle" aria-pressed="false" aria-label="Répéter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg></button>
 </div>
-<div class="opts"><button id="shuf" aria-pressed="false">Aléatoire</button>
+<div class="extra"><button id="back" class="small" aria-label="Reculer de 10 secondes">−10 s</button>
 <select id="rate" aria-label="Vitesse"><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select>
-<button id="rep" aria-pressed="false">Répéter</button></div>
-<div class="acts" id="ytacts" hidden><button id="like" aria-pressed="false">♡ J’aime</button><button id="share">Partager</button></div>
-<p id="msg2" role="status" class="small"></p>
+<button id="fwd" class="small" aria-label="Avancer de 10 secondes">+10 s</button>
+<button id="share" class="icon" aria-label="Partager"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16a3 3 0 0 0-2.200 1L8.900 13.200a3 3 0 0 0 0-2.400L15.800 7A3 3 0 1 0 15 5q0 .6.200 1.100L8.200 10a3 3 0 1 0 0 4l7 3.900A3 3 0 1 0 18 16z"/></svg></button></div>
+<p role="status" class="say small"></p>
 </div></div>
-<div id="sheet" hidden><div role="dialog" aria-label="Options du titre"><p id="stitle"></p>
-<button id="snext">Lire ensuite</button><button id="sshare">Partager</button><button id="sunlike">Retirer des J’aime</button><button id="sdel">Retirer du lecteur</button><button id="scancel">Annuler</button></div></div>
+<div id="sheet" hidden><div role="dialog" aria-label="Options du titre"><div class="shead"><span id="sart" class="art"></span><span class="lbl"><span id="stitle" class="n"></span><span id="sby" class="s"></span></span></div>
+<button id="snext"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h13v2H3zm0 5h13v2H3zm0 5h9v2H3zm14-3 6 4-6 4z"/></svg>Lire ensuite</button><button id="sshare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16a3 3 0 0 0-2.200 1L8.900 13.200a3 3 0 0 0 0-2.400L15.800 7A3 3 0 1 0 15 5q0 .6.200 1.100L8.200 10a3 3 0 1 0 0 4l7 3.900A3 3 0 1 0 18 16z"/></svg>Partager</button><button id="sunlike"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-8-5.200-8-11.200A4.600 4.600 0 0 1 12 7a4.600 4.600 0 0 1 8 2.800C20 15.800 12 21 12 21zM7 11v2h10v-2z"/></svg>Retirer des J’aime</button><button id="sdel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8l1 2h4v2H3V6h4zM6 10h12l-1 11H7z"/></svg>Retirer du lecteur</button><button id="scancel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4.600 12 10.600l6-6L19.400 6l-6 6 6 6-1.400 1.400-6-6-6 6L4.600 18l6-6-6-6z"/></svg>Fermer</button></div></div>
 <div id="video"><div id="yt"></div></div>
 <audio id="a" preload="metadata"></audio>
 <script src="app.js"></script>
