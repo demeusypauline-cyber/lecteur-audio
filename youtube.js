@@ -1,6 +1,8 @@
 // Onglet YouTube : lecteur officiel (vidéo visible) et playlists du compte en lecture seule.
 (()=>{
 let player=null,ready=null,token=null;
+// Jeton Google gardé jusqu'à son expiration (environ 1 h) pour ne pas se reconnecter à chaque ouverture.
+try{const k=JSON.parse(get('yt-token'));if(k&&k.end>Date.now())token=k.t}catch(e){}
 const note=t=>$('ymsg').textContent=t;
 const script=src=>new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>{s.remove();ko()};document.head.append(s)});
 const tab=y=>{$('yt-view').hidden=!y;$('files-view').hidden=y;document.querySelector('h1').textContent=y?'YouTube':'Ma musique';mini();$('tabY').setAttribute('aria-selected',y);$('tabF').setAttribute('aria-selected',!y);
@@ -54,6 +56,7 @@ $('linkf').onsubmit=async e=>{
 };
 async function api(path,params){
  const r=await fetch('https://www.googleapis.com/youtube/v3/'+path+'?'+new URLSearchParams({maxResults:50,...params}),{headers:{Authorization:'Bearer '+token}});
+ if(r.status===401){token=null;set('yt-token','')}
  if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(r.status+' '+(j.error?.errors?.[0]?.reason||'')+' : '+(j.error?.message||''))}
  return r.json();
 }
@@ -92,17 +95,19 @@ async function open_(x){
   back.querySelector('.art').textContent='‹';
   $('pl').replaceChildren(back,...items.map((t,k)=>{const li=row(t.snippet.title,t.snippet.thumbnails.default.url,()=>start(k));li.dataset.id=queue[k];return li}));
   note(x.snippet.title+' · '+items.length+' titre(s)');start(0);
- }catch(e){note('Impossible de lire cette playlist. Reconnecte-toi.')}
+ }catch(e){note('Session Google terminée : touche « Voir mes playlists ».')}
 }
 async function library(){
  try{note('Chargement…');
   const mine=await all('playlists',{part:'snippet',mine:true},500);
   const likes=(await api('channels',{part:'contentDetails',mine:true})).items?.[0]?.contentDetails.relatedPlaylists.likes;
   rows=(likes?[{id:likes,snippet:{title:'Vidéos aimées'}}]:[]).concat(mine);
-  showLists();
+  showLists();set('yt-lists',JSON.stringify(rows));
   note(rows.length?rows.length+' playlist(s)':'Aucune playlist sur cette chaîne.');
  }catch(e){note('Google a refusé : '+e.message.replace(/<[^>]*>/g,''))}
 }
+// La liste des playlists reste affichée d'une ouverture à l'autre.
+try{rows=JSON.parse(get('yt-lists'))||[];showLists()}catch(e){rows=[]}
 $('cid').value=get('cid')||'';$('cid').onchange=e=>set('cid',e.target.value.trim());
 // Préchargé pour que la fenêtre Google s'ouvre directement au toucher.
 let gis=null;const loadGis=()=>gis||(gis=script('https://accounts.google.com/gsi/client').catch(()=>{gis=null}));
@@ -112,7 +117,7 @@ $('login').onclick=()=>{
  if(!id)return note('Il manque la clé Google (voir « Réglage Google » en bas).');
  if(!window.google){loadGis();return note('Connexion à Google… touche à nouveau le bouton.')}
  google.accounts.oauth2.initTokenClient({client_id:id,scope:'https://www.googleapis.com/auth/youtube.force-ssl',
-  callback:r=>{if(r.access_token){token=r.access_token;library();rating()}else note('Connexion refusée : '+(r.error||'inconnue'))},
+  callback:r=>{if(r.access_token){token=r.access_token;set('yt-token',JSON.stringify({t:token,end:Date.now()+((+r.expires_in||3600)-60)*1000}));library();rating()}else note('Connexion refusée : '+(r.error||'inconnue'))},
   error_callback:e=>note('Fenêtre Google : '+(e?.type||'erreur'))}).requestAccessToken();
 };
 })();
