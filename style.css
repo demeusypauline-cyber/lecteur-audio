@@ -65,11 +65,10 @@ h1{font-size:26px;font-weight:800;letter-spacing:-.02em;margin:32px 0 2px}
 #rail{position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:2px;background:#ffffff40}
 #bar{height:2px;width:0;border-radius:2px;background:#fff}
 #mslot,#mnext{display:none}
-/* titre YouTube : barre fine ; la vidéo (200 x 200, minimum exigé par YouTube) dépasse au-dessus, à droite,
-   pour laisser les titres de la liste lisibles */
-#mini.vid{overflow:visible;padding-right:29px}
-.vid #mslot{display:block;position:absolute;right:0;bottom:0;width:25px;height:25px}
-.vid #rail{right:33px}
+/* Miniature YouTube à gauche du titre, à la taille des pochettes d’album. */
+#mini.vid{overflow:visible;padding-left:64px;padding-right:6px}
+.vid #mslot{display:block;position:absolute;left:8px;bottom:0;width:56px;height:56px}
+.vid #rail{left:64px;right:8px}
 .vid #mart,.vid #mlike{display:none}.vid #mnext{display:inline-flex}
 #video{box-shadow:0 4px 24px #000a}
 .like.toggle::after{display:none}
@@ -197,7 +196,7 @@ h1{font-size:48px;margin-top:56px}#count{font-size:15px}
 #open{height:72px}#mart{width:52px;height:52px}#mini .n{font-size:15px}#mini .s{font-size:14px}
 #mini:not(.vid) #mnext{display:inline-flex}
 #mini .icon{width:52px}
-.vid #mart{display:block}.vid #mlike{display:inline-flex}#mini.vid{padding-right:29px}
+.vid #mart{display:none}.vid #mlike{display:none}#mini.vid{padding-left:76px;padding-right:16px}.vid #mslot{left:12px;width:56px;height:56px}.vid #rail{left:76px;right:16px}
 #toast{max-width:480px}
 #np>div{max-width:680px;padding:16px 40px calc(40px + var(--safe))}
 .topbar{font-size:15px}
