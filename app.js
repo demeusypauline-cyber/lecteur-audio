@@ -837,21 +837,41 @@ async function scan(){
    w.seen=[...seen];await keepWatch(w);
   }catch(e){w.gone=e.name==='NotFoundError'}
  }
+ if(watch.length&&!locked.length)set('scan-at',Date.now());
  scanning=false;if(added){draw();measure();syncSoon();say(added>1?added+' nouveaux titres ajoutés':'1 nouveau titre ajouté')}
  if(full)say('Pas assez de place sur cet appareil : certains fichiers n’ont pas été ajoutés.');
  drawWatch();if(fresh.length)askDirs(fresh);
 }
 // Originaux d'un titre dans les dossiers surveillés : [dossier, chemin/fichier]
 const originals=t=>watch.flatMap(w=>Object.entries(w.keys||{}).filter(([,k])=>k===t.key).map(([at])=>[w,at]));
-async function eraseOriginals(t){
+async function eraseOriginals(t,l=originals(t)){
  let done=0,failed=0;
- for(const [w,at] of originals(t))try{
+ for(const [w,at] of l)try{
   if(await w.handle.requestPermission({mode:'readwrite'})!=='granted')throw 0;
   const way=at.split('/').filter(Boolean),name=way.pop();let d=w.handle;for(const x of way)d=await d.getDirectoryHandle(x);
   const f=await(await d.getFileHandle(name)).getFile();if(f.name+'|'+f.size!==t.key)throw 0; // un autre fichier a pris sa place : on n'y touche pas
-  await d.removeEntry(name);done++;delete w.keys[at];await keepWatch(w);
+  await d.removeEntry(name);done++;delete w.keys[at];w.seen=w.seen.filter(x=>x!==at);await keepWatch(w);
  }catch(e){if(e?.name==='NotFoundError'){delete w.keys[at];keepWatch(w).catch(()=>{})}else failed++}
  return [done,failed];
+}
+// Un bouton « Supprimer les originaux » par dossier suivi, seulement pour les sons synchronisés, une fois la copie retrouvée entière dans Drive.
+const toClean=(w,p)=>Object.entries(w.keys||{}).flatMap(([at,k])=>{const t=w.dirs[p]?.on&&at.slice(0,at.lastIndexOf('/'))===p&&files.find(x=>x.key===k);return t?.drive?[[t,at]]:[]});
+async function cleanOriginals(w,p){
+ const l=toClean(w,p),n=l.length;
+ if(await w.handle.requestPermission({mode:'readwrite'}).catch(()=>'')!=='granted')return say('Chrome n’a pas donné le droit de supprimer dans ce dossier.');
+ say('Vérification des copies dans ton Drive…');let there,done=0;
+ try{there=new Map((await ask('fichiers',{})).fichiers.filter(f=>!f.supprime).map(f=>[f.id,f]))}catch(e){return say('Drive ne répond pas : rien n’a été supprimé.')}
+ for(const [t,at] of l){
+  const f=there.get(t.drive);if(!f||f.infos.key!==t.key||f.taille!==t.file.size)continue;
+  done+=(await eraseOriginals(t,[[w,at]]))[0];
+ }
+ await scan();drawWatch();
+ say(done===n?(n>1?n+' originaux supprimés.':'Original supprimé.'):many(done,'fichier')+' supprimé'+(done>1?'s':'')+' sur '+n+' : les autres n’ont pas pu être vérifiés ou effacés.');
+}
+function cleanRow(w,p){
+ const n=toClean(w,p).length,b=document.createElement('button'),s=document.createElement('span'),m=document.createElement('small');
+ b.className='set clean';s.textContent=n>1?'Supprimer les '+n+' originaux synchronisés':'Supprimer l’original synchronisé';m.textContent='Du dossier « '+dirName(w,p)+' ». Le lecteur et ton Drive '+(n>1?'les':'le')+' gardent.';s.append(m);b.append(s);
+ b.onclick=async()=>{b.disabled=true;await cleanOriginals(w,p);b.disabled=false};return b;
 }
 const dirName=(w,p)=>p?p.split('/').pop():w.name;
 function dirRow(w,p,changed){
@@ -866,10 +886,11 @@ function canDelete(w){
 }
 function drawWatch(){
  $('wadd').hidden=!window.showDirectoryPicker;$('wno').hidden=!!window.showDirectoryPicker;
- $('wallow').hidden=$('hallow').hidden=!locked.length;$('wstat').textContent='';
+ $('wallow').hidden=!locked.length;$('hallow').hidden=!locked.length||Date.now()-(+get('scan-at')||0)<864e5; // sur l'accueil, un rappel par jour au plus
+ $('wstat').textContent='';
  $('wlist').replaceChildren(...watch.flatMap(w=>{
-  const rows=Object.keys(w.dirs).sort().map(p=>dirRow(w,p,async v=>{w.dirs[p].on=v;await keepWatch(w);if(v)scan()})),p=document.createElement('p'),b=document.createElement('button'),n=document.createElement('span'),[safe,wait]=canDelete(w);
-  p.className='hint';p.textContent=w.gone?'Dossier « '+w.name+' » introuvable : il a été déplacé ou supprimé.':!rows.length?'« '+w.name+' » : aucun fichier audio pour le moment.':!safe&&!wait?'':!script_()?many(safe+wait,'titre')+' gardés dans le lecteur, sur cet appareil seulement.':wait?many(wait,'titre')+' en attente de synchronisation : ne supprime pas encore les originaux.':'Tout est dans le lecteur et dans ton Drive ('+many(safe,'titre')+') : tu peux supprimer les originaux.';
+  const rows=Object.keys(w.dirs).sort().flatMap(p=>[dirRow(w,p,async v=>{w.dirs[p].on=v;await keepWatch(w);drawWatch();if(v)scan()}),...(script_()&&toClean(w,p).length?[cleanRow(w,p)]:[])]),p=document.createElement('p'),b=document.createElement('button'),n=document.createElement('span'),[safe,wait]=canDelete(w);
+  p.className='hint';p.textContent=w.gone?'Dossier « '+w.name+' » introuvable : il a été déplacé ou supprimé.':!rows.length?'« '+w.name+' » : aucun fichier audio pour le moment.':!safe&&!wait?'':!script_()?many(safe+wait,'titre')+' gardés dans le lecteur, sur cet appareil seulement.':wait?many(wait,'titre')+' en attente de synchronisation : ne supprime pas encore les originaux.':'Tout est dans le lecteur et dans ton Drive ('+many(safe,'titre')+') : '+'tu peux supprimer les originaux.';
   b.className='set';n.textContent='Ne plus surveiller « '+w.name+' »';b.append(n);b.onclick=()=>{watch=watch.filter(x=>x!==w);locked=locked.filter(x=>x!==w);watchStore('readwrite').delete(w.id);drawWatch();say('Les titres déjà ajoutés restent dans le lecteur.')};
   return [...rows,p,b];
  }));
@@ -886,7 +907,7 @@ $('wadd').onclick=async()=>{
  const w={id:crypto.randomUUID(),handle:h,name:h.name,dirs:{},seen:[]};watch.push(w);await keepWatch(w);$('wstat').textContent='Recherche des sons…';await scan();
  if(!Object.keys(w.dirs).length)say('Aucun fichier audio dans ce dossier pour le moment.');
 };
-$('wallow').onclick=$('hallow').onclick=async()=>{for(const w of locked)try{await w.handle.requestPermission({mode:'read'})}catch(e){}scan()};
+$('wallow').onclick=$('hallow').onclick=async()=>{for(const w of locked)try{if(await w.handle.requestPermission({mode:'readwrite'})!=='granted')break}catch(e){break}scan()} // même droit que le sélecteur : une seule question pour tous les dossiers;
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&watch.length)scan()});
 setInterval(()=>{if(!document.hidden&&watch.length)scan()},3e5);
 
