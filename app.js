@@ -183,28 +183,40 @@ async function api(path,params,method='GET'){
  if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(r.status+' '+(j.error?.errors?.[0]?.reason||''))}
  return r.status===204?{}:r.json();
 }
-async function pages(path,params){
- let out=[],page='';
- do{const j=await api(path,{maxResults:50,...params,...(page&&{pageToken:page})});out=out.concat(j.items||[]);page=j.nextPageToken}while(page&&out.length<10000);
- return out;
-}
 const author=n=>(n||'').replace(/ - Topic$|\s*VEVO$/i,'');
 const track=(id,sn)=>({key:'yt:'+id,id,name:sn.title,artist:author(sn.videoOwnerChannelTitle),thumb:sn.thumbnails?.default?.url});
 const seconds=d=>{const m=/P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d||'')||[];return(+m[1]||0)*86400+(+m[2]||0)*3600+(+m[3]||0)*60+(+m[4]||0)};
 async function sync(){
  try{say('Récupération de tes titres aimés…');
-  const liste=id=>pages('playlistItems',{part:'snippet',playlistId:id});
-  // « LM » = les titres aimés de YouTube Music ; si Google ne la donne pas, on prend toutes les vidéos aimées.
-  let items=[],source='YouTube Music';
-  try{items=await liste('LM')}catch(e){if(!token)throw e}
-  if(!items.length){
-   const likes=(await api('channels',{part:'contentDetails',mine:true})).items?.[0]?.contentDetails.relatedPlaylists.likes;
-   if(!likes)return say('Aucune chaîne YouTube sur ce compte.');
-   items=await liste(likes);source='vidéos aimées';
+  // Google propose trois listes des J’aime, pas forcément complètes : on les réunit.
+  const likes=(await api('channels',{part:'contentDetails',mine:true})).items?.[0]?.contentDetails.relatedPlaylists.likes;
+  const sources=[
+   ['YouTube Music','playlistItems',{part:'snippet',playlistId:'LM'}],
+   ['Vidéos aimées','playlistItems',{part:'snippet',playlistId:likes||'LL'}],
+   ['Mes notes « J’aime »','videos',{part:'snippet',myRating:'like'}],
+  ];
+  const found=new Map(),gone=new Set(),report=[];
+  for(const [nom,path,params] of sources){
+   try{
+    let total=0,recus=0,page='';
+    do{
+     const r=await api(path,{maxResults:50,...params,...(page&&{pageToken:page})});
+     total=r.pageInfo?.totalResults??total;page=r.nextPageToken;
+     for(const x of r.items||[]){
+      recus++;
+      const id=x.snippet.resourceId?.videoId||x.id;
+      if(!x.snippet.thumbnails?.default){gone.add(id);continue} // privée ou supprimée
+      const sn=x.snippet.videoOwnerChannelTitle?x.snippet:{...x.snippet,videoOwnerChannelTitle:x.snippet.channelTitle};
+      if(!found.has(id))found.set(id,track(id,sn));
+     }
+    }while(page&&recus<10000);
+    report.push(nom+' : '+recus+' reçus sur '+total+' annoncés');
+   }catch(e){if(!token)throw e;report.push(nom+' : refusée ('+e.message+')')}
   }
-  const found=new Map();
-  for(const x of items)if(x.snippet.thumbnails?.default){const id=x.snippet.resourceId.videoId;found.set(id,track(id,x.snippet))} // ni privées ni supprimées
-  const n=found.size,absents=items.length-n,ids=[...found.keys()];
+  report.push('Indisponibles : '+gone.size,'Titres uniques : '+found.size);
+  set('yt-report',report.join('\n'));$('report').textContent=report.join('\n');
+  if(!found.size)return say('Aucun titre reçu : voir le détail dans les réglages.');
+  const n=found.size,ids=[...found.keys()];
   say('Lecture des durées…');
   for(let k=0;k<ids.length;k+=50){
    const j=await api('videos',{part:'contentDetails',id:ids.slice(k,k+50).join()});
@@ -212,11 +224,12 @@ async function sync(){
   }
   for(const t of yt)if(t.link&&!found.has(t.id))found.set(t.id,t); // les titres ajoutés par lien restent
   yt=[...found.values()];set('yt-tracks',JSON.stringify(yt));
-  draw();say(n+' titre(s) récupéré(s) ('+source+'), '+absents+' indisponible(s) ou en double.');
+  draw();say(n+' titre(s) YouTube récupéré(s). Détail dans les réglages.');
  }catch(e){say(token?'YouTube a refusé : '+e.message:'Session Google terminée : touche « Actualiser » à nouveau.')}
 }
 // Préchargé pour que la fenêtre Google s'ouvre directement au toucher.
 let gis=null;const loadGis=()=>gis||(gis=script('https://accounts.google.com/gsi/client').catch(()=>{gis=null}));
+$('report').textContent=get('yt-report')||'';
 $('cid').value=get('cid')||'';$('cid').onchange=e=>{set('cid',e.target.value.trim());loadGis()};
 if($('cid').value)loadGis();
 $('sync').onclick=()=>{
