@@ -231,54 +231,110 @@ async function api(path,params,method='GET'){
 const author=n=>(n||'').replace(/ - Topic$|\s*VEVO$/i,'');
 const track=(id,sn)=>({key:'yt:'+id,id,name:sn.title,artist:author(sn.videoOwnerChannelTitle),thumb:sn.thumbnails?.default?.url});
 const seconds=d=>{const m=/P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d||'')||[];return(+m[1]||0)*86400+(+m[2]||0)*3600+(+m[3]||0)*60+(+m[4]||0)};
-async function sync(){
- try{say('Récupération de tes titres aimés…');
-  // Google propose trois listes des J’aime, pas forcément complètes : on les réunit.
-  const likes=(await api('channels',{part:'contentDetails',mine:true})).items?.[0]?.contentDetails.relatedPlaylists.likes;
-  const sources=[
-   ['YouTube Music','playlistItems',{part:'snippet',playlistId:'LM'}],
-   ['Vidéos aimées','playlistItems',{part:'snippet',playlistId:likes||'LL'}],
-   ['Mes notes « J’aime »','videos',{part:'snippet',myRating:'like'}],
-  ];
-  const found=new Map(),gone=new Set(),report=[];
-  for(const [nom,path,params] of sources){
-   try{
-    let total=0,recus=0,page='';
-    do{
-     const r=await api(path,{maxResults:50,...params,...(page&&{pageToken:page})});
-     total=r.pageInfo?.totalResults??total;page=r.nextPageToken;
-     for(const x of r.items||[]){
-      recus++;
-      const id=x.snippet.resourceId?.videoId||x.id;
-      if(!x.snippet.thumbnails?.default){gone.add(id);continue} // privée ou supprimée
-      const sn=x.snippet.videoOwnerChannelTitle?x.snippet:{...x.snippet,videoOwnerChannelTitle:x.snippet.channelTitle};
-      if(!found.has(id))found.set(id,track(id,sn));
-     }
-    }while(page&&recus<10000);
-    report.push(nom+' : '+recus+' reçus sur '+total+' annoncés');
-   }catch(e){if(!token)throw e;report.push(nom+' : refusée ('+e.message+')')}
-  }
-  report.push('Indisponibles : '+gone.size,'Titres uniques : '+found.size);
-  set('yt-report',report.join('\n'));$('report').textContent=report.join('\n');
-  if(!found.size)return say('Aucun titre reçu : voir le détail dans les paramètres.');
-  const n=found.size,ids=[...found.keys()];
-  say('Lecture des durées…');
-  for(let k=0;k<ids.length;k+=50){
-   const j=await api('videos',{part:'contentDetails',id:ids.slice(k,k+50).join()});
-   for(const v of j.items||[])if(found.has(v.id))found.get(v.id).dur=seconds(v.contentDetails?.duration);
-  }
-  for(const t of yt)if(t.link&&!found.has(t.id))found.set(t.id,t); // les titres ajoutés par lien restent
-  yt=[...found.values()];set('yt-tracks',JSON.stringify(yt));
-  draw();say(n+' titre(s) YouTube récupéré(s). Détail dans les paramètres.');
- }catch(e){say(token?'YouTube a refusé : '+e.message:'Session Google terminée : touche « Actualiser » à nouveau.')}
+// ---------- script Google personnel : même chose, sans reconnexion ----------
+const script_=()=>get('gs-url')&&get('gs-code');
+const linked=()=>!!(script_()||token);
+async function ask(action,data){
+ // Sans en-tête particulier : Apps Script n'accepte que les requêtes simples.
+ const r=await fetch(get('gs-url'),{method:'POST',body:JSON.stringify({...data,action,code:get('gs-code')})});
+ let j;try{j=await r.json()}catch(e){throw new Error('le script ne répond pas comme prévu (vérifie son adresse et son déploiement)')}
+ if(j.erreur)throw new Error(j.erreur);return j;
 }
+// Une source des J'aime : [titres {id, name, artist, thumb}, indisponibles, reçus, annoncés]
+async function likesOf(source,path,params){
+ const ok=[],gone=[];let total=0,n=0;
+ if(script_()){
+  const r=await ask('likes',{source});total=r.total;n=r.titres.length;
+  for(const [id,title,ch,there] of r.titres)there?ok.push(track(id,{title,videoOwnerChannelTitle:ch,thumbnails:{default:{url:'https://i.ytimg.com/vi/'+id+'/default.jpg'}}})):gone.push(id);
+  return {ok,gone,n,total};
+ }
+ let page='';
+ do{
+  const r=await api(path,{maxResults:50,...params,...(page&&{pageToken:page})});
+  total=r.pageInfo?.totalResults??total;page=r.nextPageToken;
+  for(const x of r.items||[]){
+   n++;const id=x.snippet.resourceId?.videoId||x.id;
+   if(!x.snippet.thumbnails?.default){gone.push(id);continue} // privée ou supprimée
+   ok.push(track(id,x.snippet.videoOwnerChannelTitle?x.snippet:{...x.snippet,videoOwnerChannelTitle:x.snippet.channelTitle}));
+  }
+ }while(page&&n<10000);
+ return {ok,gone,n,total};
+}
+async function durations(ids){
+ if(!ids.length)return {};
+ if(script_())return (await ask('durees',{ids})).durees;
+ const d={};
+ for(let k=0;k<ids.length;k+=50)for(const v of (await api('videos',{part:'contentDetails',id:ids.slice(k,k+50).join()})).items||[])d[v.id]=v.contentDetails?.duration;
+ return d;
+}
+// J'aime changés ici il y a moins de 10 minutes : YouTube met un moment à les répercuter dans ses listes.
+const touched=new Map();
+let syncing=false;
+async function sync(quiet){
+ if(syncing)return;syncing=true;
+ const tell=t=>{if(!quiet)say(t)};
+ try{tell('Récupération de tes titres likés…');
+  // Google propose trois listes des J’aime, pas forcément complètes : on les réunit.
+  const likes=script_()?'':(await api('channels',{part:'contentDetails',mine:true})).items?.[0]?.contentDetails.relatedPlaylists.likes;
+  const sources=[
+   ['YouTube Music','ytm','playlistItems',{part:'snippet',playlistId:'LM'}],
+   ['Vidéos aimées','videos','playlistItems',{part:'snippet',playlistId:likes||'LL'}],
+   ['Mes notes « J’aime »','notes','videos',{part:'snippet',myRating:'like'}],
+  ];
+  const got=await Promise.all(sources.map(([,s,path,params])=>likesOf(s,path,params).catch(e=>({error:e.message}))));
+  if(!script_()&&!token)throw new Error('session');
+  if(got.every(r=>r.error))throw new Error(got[0].error);
+  const found=new Map(),gone=new Set(),report=[];
+  got.forEach((r,k)=>{
+   if(r.error)return report.push(sources[k][0]+' : refusée ('+r.error+')');
+   report.push(sources[k][0]+' : '+r.n+' reçus sur '+r.total+' annoncés');
+   for(const t of r.ok)if(!found.has(t.id))found.set(t.id,t);
+   for(const id of r.gone)gone.add(id);
+  });
+  report.push('Indisponibles : '+gone.size,'Titres uniques : '+found.size,'Actualisé le '+new Date().toLocaleString('fr',{dateStyle:'short',timeStyle:'short'}));
+  if(!found.size){$('report').textContent=report.join('\n');return tell('Aucun titre reçu : voir le détail dans les paramètres.')}
+  const before=new Map(yt.map(t=>[t.id,t])),n=found.size;
+  for(const t of found.values())if(before.get(t.id)?.dur)t.dur=before.get(t.id).dur;
+  const missing=[...found.values()].filter(t=>t.dur===undefined).map(t=>t.id);
+  if(missing.length){tell('Lecture des durées…');const d=await durations(missing);for(const id of missing)found.get(id).dur=seconds(d[id])}
+  // Liste nettement plus courte lors d'une actualisation automatique : réponse sans doute incomplète, on ne retire rien.
+  const partial=quiet&&n<.9*yt.filter(t=>!t.link).length;
+  for(const t of yt)if((t.link||partial)&&!found.has(t.id))found.set(t.id,t);
+  const fresh=[];
+  for(const [id,c] of touched){
+   if(Date.now()-c.at>6e5){touched.delete(id);continue}
+   if(!c.liked)found.delete(id);else if(!found.has(id))fresh.push(c.t);
+  }
+  const next=[...fresh,...found.values()],sig=l=>l.map(t=>[t.id,t.name,t.artist,t.dur,!!t.link].join()).join('|'),same=sig(next)===sig(yt);
+  if(!same){yt=next;set('yt-tracks',JSON.stringify(yt));draw()}
+  set('yt-at',Date.now());set('yt-report',report.join('\n'));$('report').textContent=report.join('\n');
+  tell(n+' titres likés récupérés');
+ }catch(e){
+  const m=script_()?'Actualisation impossible : '+e.message:token?'YouTube a refusé : '+e.message:'Session Google terminée : touche « Actualiser » à nouveau.';
+  tell(m);if(quiet)$('report').textContent=(get('yt-report')||'')+'\n'+m;
+ }finally{syncing=false}
+}
+// À l'ouverture et au retour dans l'appli, au plus toutes les 5 minutes.
+const auto=()=>{if(linked()&&navigator.onLine&&document.visibilityState==='visible'&&Date.now()-(+get('yt-at')||0)>3e5)sync(true)};
+document.addEventListener('visibilitychange',auto);
+const showLinked=()=>{const y=!!script_();$('oldkey').hidden=y;$('gsoff').hidden=!y;$('gsf').hidden=y;$('gsok').hidden=!y};
+$('gsf').onsubmit=e=>{
+ e.preventDefault();const u=$('gsurl').value.trim(),c=$('gscode').value.trim();
+ if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u))return say('L’adresse doit commencer par https://script.google.com/macros/s/ et finir par /exec');
+ if(!c)return say('Colle aussi le code secret.');
+ say('Connexion au script…');set('gs-url',u);set('gs-code',c);
+ ask('durees',{ids:[]}).then(()=>{$('gsurl').value=$('gscode').value='';showLinked();sync()},
+  x=>{set('gs-url','');set('gs-code','');say('Connexion impossible : '+x.message)});
+};
+$('gsoff').onclick=()=>{set('gs-url','');set('gs-code','');showLinked();say('Script déconnecté')};
+showLinked();
 // Préchargé pour que la fenêtre Google s'ouvre directement au toucher.
 let gis=null;const loadGis=()=>gis||(gis=script('https://accounts.google.com/gsi/client').catch(()=>{gis=null}));
 $('report').textContent=get('yt-report')||'';
 $('cid').value=get('cid')||'';$('cid').onchange=e=>{set('cid',e.target.value.trim());loadGis()};
 if($('cid').value)loadGis();
 $('sync').onclick=()=>{
- if(token)return sync();
+ if(linked())return sync();
  const id=$('cid').value.trim();
  if(!id)return say('Il manque la clé Google : colle-la dans les paramètres.');
  if(!window.google){loadGis();return say('Connexion à Google… touche à nouveau le bouton.')}
@@ -290,16 +346,29 @@ $('sync').onclick=()=>{
 
 // ---------- J’aime, partage, ajout par lien ----------
 const showLike=v=>{for(const id of ['like','mlike'])$(id).setAttribute('aria-pressed',v)};
+const known=id=>yt.some(t=>t.id===id&&!t.link);
 async function rating(){
- const id=cur?.id;if(!token||!id)return;
- try{const j=await api('videos/getRating',{id});if(id===cur?.id)showLike(j.items?.[0]?.rating==='like')}catch(e){}
+ const id=cur?.id;if(!id)return;showLike(known(id));
+ if(!linked())return;
+ try{const v=script_()?(await ask('note',{id})).note:(await api('videos/getRating',{id})).items?.[0]?.rating;if(id===cur?.id&&!touched.has(id))showLike(v==='like')}catch(e){}
+}
+const NOLINK='Connecte d’abord ton compte (Paramètres).';
+// Met ou retire le J'aime sur YouTube, puis met la liste à jour. La file de lecture ne bouge pas.
+async function rate(t,liked){
+ const note=liked?'like':'none';
+ script_()?await ask('noter',{id:t.id,note}):await api('videos/rate',{id:t.id,rating:note},'POST');
+ touched.set(t.id,{liked,t,at:Date.now()});
+ const i=yt.findIndex(x=>x.id===t.id);
+ if(liked&&i<0)yt.unshift(t);
+ if(!liked&&i>=0&&!yt[i].link)yt.splice(i,1);
+ set('yt-tracks',JSON.stringify(yt));draw();
 }
 $('like').onclick=$('mlike').onclick=async()=>{
- const id=cur?.id;if(!id)return;
- if(!token)return say('Actualise d’abord tes titres (Paramètres) pour te reconnecter.');
- const liked=on('like');
- try{await api('videos/rate',{id,rating:liked?'none':'like'},'POST');if(id===cur?.id)showLike(!liked);say('')}
- catch(e){say('YouTube a refusé. Reconnecte-toi.')}
+ const t=cur;if(!t?.id)return;
+ if(!linked())return say(NOLINK);
+ const liked=!on('like');showLike(liked);
+ try{await rate(t,liked);say(liked?'Ajouté aux Titres likés':'Retiré des Titres likés')}
+ catch(e){if(t===cur)showLike(!liked);say('YouTube a refusé : '+e.message)}
 };
 $('share').onclick=()=>share(cur);
 async function share(t){
@@ -345,9 +414,9 @@ function dropYt(t){yt=yt.filter(x=>x!==t);queue=queue.filter(x=>x!==t);upnext=up
 $('sdel').onclick=async()=>{await back();picked.file?remove(picked):dropYt(picked)};
 $('sunlike').onclick=async()=>{
  await back();const t=picked;
- if(!token)return say('Actualise d’abord tes titres (Paramètres) pour te reconnecter.');
- try{await api('videos/rate',{id:t.id,rating:'none'},'POST');dropYt(t);say('Retiré des Titres likés')}
- catch(e){say('YouTube a refusé. Reconnecte-toi.')}
+ if(!linked())return say(NOLINK);
+ try{await rate(t,false);if(t.id===cur?.id)showLike(false);say('Retiré des Titres likés')}
+ catch(e){say('YouTube a refusé : '+e.message)}
 };
 function videoId(text){
  let u;try{u=new URL(text.trim())}catch(e){return null}
@@ -366,5 +435,5 @@ $('linkf').onsubmit=async e=>{
  }
  $('link').value='';draw();say('Ajouté à ta musique.');
 };
-draw();restore();
+draw();restore();auto();
 if(yt.length)getPlayer().catch(()=>{}); // prêt avant le premier toucher, pour démarrer tout de suite
