@@ -361,7 +361,14 @@ body.over #toast{bottom:calc(16px + var(--safe))}
   justify-content:center;
   align-items:center;
 }
-#mini #mnext{display:none!important}
+#mini #mnext{ /* bouton « Suivant » : Pauline veut le garder dans la mini-barre */
+  display:inline-flex;
+  flex:0 0 42px;
+  width:42px;
+  height:48px;
+  justify-content:center;
+  align-items:center;
+}
 #mini #rail{left:0;right:0;bottom:0;height:2px;border-radius:0;background:#ffffff40}
 #mini #bar{height:2px;background:#f4a8cc;border-radius:0}
 @media(min-width:600px){
@@ -371,6 +378,7 @@ body.over #toast{bottom:calc(16px + var(--safe))}
   #mini .n{font-size:14px}
   #mini .s{font-size:13px}
   #mini #mlike{flex-basis:40px;width:40px}
-  #mini #mplay{flex-basis:44px;width:44px}
+  #mini #mplay,
+  #mini #mnext{flex-basis:44px;width:44px}
 }
 .set.clean{min-height:48px;padding-left:16px;font-size:15px;color:var(--rose)}.set.clean:disabled{opacity:.5}
