@@ -304,7 +304,7 @@ $('like').onclick=$('mlike').onclick=async()=>{
 $('share').onclick=()=>share(cur);
 async function share(t){
  if(!t?.id)return;
- const url='https://www.youtube.com/watch?v='+t.id;
+ const url='https://music.youtube.com/watch?v='+t.id;
  if(navigator.share){try{await navigator.share({url})}catch(e){if(e.name!=='AbortError')say('Partage impossible : '+url)}}
  else{try{await navigator.clipboard.writeText(url);say('Lien copié.')}catch(e){say(url)}}
 }
