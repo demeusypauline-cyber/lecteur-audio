@@ -116,6 +116,8 @@ li .x{flex:none;font-size:20px}
 #stitle{font-weight:700;margin:4px 0 8px}
 .art,.np .cover{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23ee8fb0'%3E%3Cpath d='M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z'/%3E%3C/svg%3E") center/50% no-repeat,linear-gradient(145deg,#423e45,#000)}
 #report{white-space:pre-line}
+li .lbl .n{font-size:14px}li .lbl .s{font-size:12px}
+#old{margin-bottom:12px;width:100%;white-space:normal;padding:10px 16px}
 </style></head><body><main>
 <div class="head"><div><h1>Ma musique</h1><p id="count" class="small"></p></div><button id="gear" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10v2H4zm12-2h2v2h2v2h-2v2h-2zM4 16h4v2H4zm6-2h2v2h8v2h-8v2h-2z"/></svg></button></div>
 <div id="settings" hidden>
@@ -126,7 +128,8 @@ li .x{flex:none;font-size:20px}
 <form class="field" id="linkf"><input type="url" id="link" aria-label="Lien YouTube"><button class="main">Ajouter</button></form>
 <p>ID client OAuth Google</p>
 <div class="field"><input type="text" id="cid" aria-label="ID client OAuth" autocomplete="off"></div>
-<p>Version 21</p></div>
+<p>Version 22</p></div>
+<button id="old" class="second" hidden>Ta liste est ancienne (sans auteur ni durée). Toucher pour actualiser.</button>
 <input type="search" id="q" placeholder="Rechercher un titre ou un auteur" aria-label="Rechercher">
 <div class="top">
  <label class="add">+ Fichiers<input type="file" id="files" accept="audio/*" multiple></label>

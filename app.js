@@ -46,6 +46,7 @@ async function measure(){
 }
 function draw(){
  const rows=found();
+ $('old').hidden=!yt.some(t=>!t.link&&!t.dur&&!t.artist);
  $('count').textContent=rows.length+' titre'+(rows.length>1?'s':'');
  $('list').replaceChildren(...rows.map(t=>{
   const li=document.createElement('li'),b=document.createElement('button');li.dataset.key=t.key;
@@ -267,6 +268,7 @@ async function share(t){
 // ---------- recherche, tri, réglages, menu d’un titre ----------
 $('q').oninput=draw;
 $('sort').value=get('sort')||'recent';$('sort').onchange=e=>{set('sort',e.target.value);draw()};
+$('old').onclick=()=>$('sync').click();
 $('gear').onclick=()=>{$('settings').hidden=!$('settings').hidden};
 $('mix').onclick=()=>{const r=found();if(!r.length)return;queue=r;seen=[];$('shuf').setAttribute('aria-pressed',true);set('shuf','1');load(r[Math.floor(Math.random()*r.length)],true)};
 let picked=null;
