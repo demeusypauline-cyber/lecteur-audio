@@ -147,7 +147,7 @@ function drawLib(){
  $('lempty').children[1].textContent=q?'Vérifie l’orthographe.':old?'Actualise tes titres likés une fois pour récupérer leurs albums.':'Ils apparaîtront avec tes titres.';
 }
 function drawRank(){
- const q=plain($('lq').value.trim()),plays_=k=>Object.values(plays).reduce((x,M)=>x+(M.t[k]?.[0]||0),0);
+ const q=plain($('lq').value.trim()),plays_=k=>Object.values(plays).reduce((x,M)=>x+(M.t[k]?.[1]||0),0);
  const l=files.concat(yt).filter(t=>t.key in points).map(t=>[t,points[t.key],plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
  const order=l.map(x=>x[0]),shown=l.map((x,i)=>[...x,i+1]).filter(([t])=>!q||plain(parts(t).title+' '+parts(t).artist).includes(q));
  $('lcount').textContent=many(l.length,'titre')+' noté'+(l.length>1?'s':'')+' • +1 si tu écoutes 80 %, −1 si tu passes avant 30 %';
@@ -227,9 +227,9 @@ function drawRecap(){
   M.h.forEach((v,i)=>hours[i]+=v);
  }
  const lib=new Map(files.concat(yt).map(t=>[t.key,t]));
- const songs=Object.entries(sum).filter(([,x])=>x[0]).map(([k,[n,sec]])=>{
+ const songs=Object.entries(sum).filter(([,x])=>x[1]>=30).map(([k,[n,sec]])=>{
   const s=playNames[k]||['Titre retiré','','',''];
-  return {t:lib.get(k)||{key:k,id:s[3]||undefined,name:s[0],artist:s[1],album:s[2],thumb:s[3]?'x':'',gone:!s[3]},n,sec}}).sort((x,y)=>y.n-x.n||y.sec-x.sec);
+  return {t:lib.get(k)||{key:k,id:s[3]||undefined,name:s[0],artist:s[1],album:s[2],thumb:s[3]?'x':'',gone:!s[3]},n,sec}}).sort((x,y)=>y.sec-x.sec);
  const top=key=>{const m=new Map();for(const s of songs){const k=key(s.t);if(!k)continue;const g=m.get(k)||m.set(k,{k,t:s.t,sec:0}).get(k);g.sec+=s.sec}return [...m.values()].sort((x,y)=>y.sec-x.sec)};
  const artists=top(artistKey),albums=top(albumKey),total=hours.reduce((x,y)=>x+y,0);
  const item=(t,name,under,go,round)=>{
@@ -242,9 +242,9 @@ function drawRecap(){
   const part=(f,to)=>hours.slice(f,to).reduce((x,y)=>x+y,0),mood=[['le matin',part(5,12)],['l’après-midi',part(12,18)],['le soir',part(18,23)],['la nuit',part(23,24)+part(0,5)]].sort((x,y)=>y[1]-x[1])[0][0];
   $('rmood').textContent='Surtout '+mood;
   $('rt1').textContent=songs.length.toLocaleString('fr');$('rt2').textContent=artists.length.toLocaleString('fr');$('rt3').textContent=streak();
-  const best=songs.filter(s=>!s.t.gone).slice(0,50).map(s=>s.t),name='Mes titres préférés';
+  const best=songs.filter(s=>!s.t.gone).slice(0,50).map(s=>s.t),name='Mes titres les plus écoutés';
   $('rplay').onclick=()=>{if(best.length)start(best,name)};
-  $('rsongs').replaceChildren(...songs.slice(0,10).map(s=>{const li=item(s.t,parts(s.t).title,[parts(s.t).artist,many(s.n,'écoute')].filter(Boolean).join(' • '),s.t.gone?null:()=>{setQueue(best,name);load(s.t,true)});li.dataset.key=s.t.key;return li}));
+  $('rsongs').replaceChildren(...songs.slice(0,10).map(s=>{const li=item(s.t,parts(s.t).title,[parts(s.t).artist,spent(s.sec)].filter(Boolean).join(' • '),s.t.gone?null:()=>{setQueue(best,name);load(s.t,true)});li.dataset.key=s.t.key;return li}));
   $('rartists').replaceChildren(...artists.slice(0,5).map(g=>item(g.t,parts(g.t).artist,spent(g.sec),()=>openPage('artist',g.k),true)));
   $('ralb').hidden=!albums.length;
   $('ralbums').replaceChildren(...albums.slice(0,5).map(g=>item(g.t,albumOf(g.t),parts(g.t).artist+' • '+spent(g.sec),()=>openPage('album',g.k))));
