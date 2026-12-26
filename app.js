@@ -43,13 +43,8 @@ const found=()=>{const q=plain($('q').value.trim());return q?all().filter(t=>pla
 // upnext : titres ajoutés à la main, lus en premier. atKey : où l'on en est dans la liste lancée.
 // mixed : l'ordre aléatoire, tiré d'avance pour pouvoir l'afficher ; mixFor : la liste qu'il mélange.
 let upnext=[],atKey='',mixed=[],mixFor=null;
-// Tirage au sort : la chance d'un titre est proportionnelle à sa place au classement (à égalité de points, même place).
-// Un titre mal classé garde toujours un minimum de chances.
-function tirage(rows){
- const p=t=>points[t.key]||0,n=rows.length,by={};for(const t of rows)by[p(t)]=(by[p(t)]||0)+1;
- const w={};let below=0;for(const k of Object.keys(by).map(Number).sort((a,b)=>a-b)){w[k]=Math.max(.125,(below+(by[k]+1)/2)/n);below+=by[k]}
- return rows.map(t=>[t,-Math.log(1-Math.random())/w[p(t)]]).sort((x,y)=>x[1]-y[1]).map(x=>x[0]);
-}
+// Tirage au sort : la chance d'un titre est proportionnelle à sa note (200 sort deux fois plus que 100).
+function tirage(rows){return rows.map(t=>[t,-Math.log(1-Math.random())/noteOf(t)]).sort((x,y)=>x[1]-y[1]).map(x=>x[0])}
 // Le classement vient de changer : les 10 prochains titres restent, la suite est retirée au sort.
 function remix(){
  if(!on('shuf')||mixFor!==queue)return;
@@ -177,8 +172,8 @@ function drawRank(){
  const q=plain($('lq').value.trim()),plays_=k=>Object.values(plays).reduce((x,M)=>x+(M.t[k]?.[1]||0),0);
  const l=files.concat(yt).filter(t=>t.key in points).map(t=>[t,points[t.key],plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
  const order=l.map(x=>x[0]),shown=l.map((x,i)=>[...x,i+1]).filter(([t])=>!q||plain(parts(t).title+' '+parts(t).artist).includes(q));
- $('lcount').textContent=many(l.length,'titre')+' noté'+(l.length>1?'s':'')+' • +1 si tu écoutes 80 %, −1 si tu passes avant 30 %';
- $('llist').replaceChildren(...shown.map(([t,n,,place])=>{const li=row(t,order,'Classement');li.style.counterSet='r '+place;li.querySelector('.s').textContent=[parts(t).artist,pts(n)].filter(Boolean).join(' • ');return li}));
+ $('lcount').textContent=many(l.length,'titre')+' noté'+(l.length>1?'s':'')+' • note × 2 si tu écoutes 80 %, ÷ 2 si tu passes avant 30 %';
+ $('llist').replaceChildren(...shown.map(([t,n,,place])=>{const li=row(t,order,'Classement');li.style.counterSet='r '+place;li.querySelector('.s').textContent=[parts(t).artist,noteText(t)].filter(Boolean).join(' • ');return li}));
  $('lplay').hidden=!l.length;$('lplay').onclick=()=>start(order,'Classement');
  $('lempty').hidden=shown.length>0;$('lsync').hidden=true;
  $('lempty').children[0].textContent=q?'Aucun résultat':'Pas encore de classement';
@@ -212,18 +207,21 @@ const start=(rows,from)=>{const t=on('shuf')?tirage(rows)[0]:rows[0];setQueue(ro
 const plays=json('plays',{}),playNames=json('plays-noms',{});
 let heard=0,counted=false,tickAt=0,wasOn=false,dirty=false,span=get('span')||'month';
 const two=n=>String(n).padStart(2,'0'),monthOf=d=>d.getFullYear()+'-'+two(d.getMonth()+1),dayOf=d=>monthOf(d)+'-'+two(d.getDate());
-// Points : +1 quand 80 % du titre a été écouté, −1 quand on le passe avant 30 %. Un seul point par lecture.
-const points=json('points',{});let won=false;
+// Note : 100 au départ, doublée quand 80 % du titre a été écouté, divisée par 2 quand on le passe avant 30 %. Une fois par lecture.
+// « points » garde le nombre de doublements, entre −3 et 3 : la note va de 12,5 à 800.
+const LIMIT=3,limit=n=>Math.max(-LIMIT,Math.min(LIMIT,n)),points=json('points',{});let won=false;
+for(const k in points)points[k]=limit(points[k]);
+const noteOf=t=>100*2**(points[t.key]||0);
 // Durée connue du titre d'abord : pendant une pub, le lecteur peut donner celle de la pub.
 const realLength=()=>cur?.dur||length()||0;
 const inAd=()=>!!cur?.id&&!!cur.dur&&length()>0&&Math.abs(length()-cur.dur)>3;
 let content=0,posAt=0;
 const heardPart=()=>{const n=realLength();return n?content/n:0};
 function score(t,d){
- const p=parts(t);points[t.key]=(points[t.key]||0)+d;playNames[t.key]=[p.title,p.artist,albumOf(t),t.id||''];
+ const p=parts(t);points[t.key]=limit((points[t.key]||0)+d);playNames[t.key]=[p.title,p.artist,albumOf(t),t.id||''];
  set('points',JSON.stringify(points));dirty=true;remix();if(layers.includes('lib')&&libKind==='rank'){drawLib();mark()}
 }
-const pts=n=>(n>0?'+':n<0?'−':'')+Math.abs(n)+' point'+(Math.abs(n)>1?'s':'');
+const noteText=t=>'Note '+noteOf(t).toLocaleString('fr');
 // « Suivant » demandé par Pauline (bouton, glissement, casque) ; la fin normale d'un titre ne passe pas par ici.
 function skip(){
  const t=cur,n=realLength(),early=!won&&heard>0&&n&&heardPart()<.3&&time()/n<.3;
@@ -667,7 +665,7 @@ $('mix').onclick=$('mix2').onclick=()=>{
 };
 let picked=null;
 function sheet(t){
- picked=t;$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t)+(t.key in points?' • '+pts(points[t.key]):'');art(t,$('sart'));
+ picked=t;$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t)+' • '+noteText(t);art(t,$('sart'));
  $('sshare').hidden=$('smusic').hidden=!t.id;$('sartist').hidden=!artistKey(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
  show('sheet');
 }
