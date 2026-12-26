@@ -9,7 +9,7 @@ $('tabF').onclick=()=>tab(false);$('tabY').onclick=()=>tab(true);
 function getPlayer(){
  return ready||(ready=new Promise((ok,ko)=>{
   window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{playsinline:1,rel:0},
-   events:{onReady:()=>ok(player),onStateChange:e=>{if(e.data===1){a.pause();rating()}},onError:()=>note('Ce morceau refuse la lecture hors de YouTube.')}})};
+   events:{onReady:()=>ok(player),onStateChange:e=>{if(e.data===1){a.pause();rating();mark()}},onError:()=>note('Ce morceau refuse la lecture hors de YouTube.')}})};
   script('https://www.youtube.com/iframe_api').catch(()=>{ready=null;note('Pas de connexion internet.');ko()});
  }));
 }
@@ -62,20 +62,44 @@ async function all(path,params,max){
  do{const j=await api(path,page?{...params,pageToken:page}:params);out=out.concat(j.items||[]);page=j.nextPageToken}while(page&&out.length<max);
  return out;
 }
-async function play(id){
+function row(title,src,onclick){
+ const li=document.createElement('li'),btn=document.createElement('button');let pic;
+ if(src){pic=new Image();pic.src=src;pic.alt='';pic.className='art'}else pic=art(title);
+ btn.className='t';btn.append(pic,title);btn.onclick=onclick;li.append(btn);return li;
+}
+let rows=[];
+const up=()=>scrollTo({top:0,behavior:'smooth'});
+function showLists(){
+ queue=[];
+ $('pl').replaceChildren(...rows.map(x=>row(x.snippet.title,x.snippet.thumbnails?.default?.url,()=>open_(x))));
+}
+let queue=[];
+function mark(){
+ const id=player&&player.getVideoData&&player.getVideoData().video_id;
+ [...$('pl').children].forEach(li=>li.classList.toggle('on',li.dataset.id===id));
+}
+async function start(k){
+ a.pause();const p=await getPlayer();p.loadPlaylist(queue,k);up();
+}
+async function open_(x){
  try{note('Chargement…');
-  const ids=(await all('playlistItems',{part:'contentDetails',playlistId:id},200)).map(x=>x.contentDetails.videoId).slice(0,200);
-  if(!ids.length)return note('Cette playlist est vide.');
-  a.pause();const p=await getPlayer();p.loadPlaylist(ids);note('');scrollTo({top:0,behavior:'smooth'});
+  const items=(await all('playlistItems',{part:'snippet',playlistId:x.id},200)).slice(0,200)
+   // les vidéos privées ou supprimées n'ont pas de miniature
+   .filter(t=>t.snippet.thumbnails?.default);
+  if(!items.length)return note('Cette playlist est vide.');
+  queue=items.map(t=>t.snippet.resourceId.videoId);
+  const back=row('Toutes mes playlists',null,()=>{note('');showLists()});
+  back.querySelector('.art').textContent='‹';
+  $('pl').replaceChildren(back,...items.map((t,k)=>{const li=row(t.snippet.title,t.snippet.thumbnails.default.url,()=>start(k));li.dataset.id=queue[k];return li}));
+  note(x.snippet.title+' · '+items.length+' titre(s)');start(0);
  }catch(e){note('Impossible de lire cette playlist. Reconnecte-toi.')}
 }
 async function library(){
  try{note('Chargement…');
   const mine=await all('playlists',{part:'snippet',mine:true},500);
   const likes=(await api('channels',{part:'contentDetails',mine:true})).items?.[0]?.contentDetails.relatedPlaylists.likes;
-  const rows=(likes?[{id:likes,snippet:{title:'Vidéos aimées'}}]:[]).concat(mine);
-  $('pl').replaceChildren(...rows.map(x=>{const li=document.createElement('li'),b=document.createElement('button');
-   b.className='t';const src=x.snippet.thumbnails?.default?.url;let pic;if(src){pic=new Image();pic.src=src;pic.alt='';pic.className='art'}else pic=art(x.snippet.title);b.append(pic,x.snippet.title);b.onclick=()=>play(x.id);li.append(b);return li}));
+  rows=(likes?[{id:likes,snippet:{title:'Vidéos aimées'}}]:[]).concat(mine);
+  showLists();
   note(rows.length?rows.length+' playlist(s)':'Aucune playlist sur cette chaîne.');
  }catch(e){note('Google a refusé : '+e.message.replace(/<[^>]*>/g,''))}
 }

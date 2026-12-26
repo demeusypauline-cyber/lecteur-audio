@@ -55,6 +55,7 @@ main{padding:20px 16px 160px}
 h1{font-size:26px;letter-spacing:-.01em;text-transform:none;color:var(--ink);text-align:left;font-weight:800;margin-bottom:16px}
 .add{display:inline-flex;background:var(--rose);color:#2a0f1a;padding:0 22px;font-weight:700;margin-bottom:18px}
 li,li.on{background:none;border-radius:8px}
+li.on .t{color:var(--rose)}
 li .t{display:flex;align-items:center;gap:12px;padding:8px 0;border-radius:8px;font-weight:500}
 .art{flex:none;width:52px;height:52px;border-radius:6px;object-fit:cover;display:grid;place-items:center;color:#fff;font-size:22px;font-weight:700}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;margin:0;border-radius:0;background:var(--bg);padding:6px 8px calc(6px + env(safe-area-inset-bottom));z-index:3}
@@ -87,7 +88,7 @@ select{background:#ffffff14}button[aria-pressed=true]{background:none}
 <button class="main wide" id="like" aria-pressed="false">♡ J’aime</button>
 <button class="main wide" id="share">Partager ce morceau</button>
 <button class="main wide" id="login">Voir mes playlists</button>
-<p id="ymsg" role="status" class="small"></p><p class="small">Version 6</p>
+<p id="ymsg" role="status" class="small"></p><p class="small">Version 7</p>
 <ul id="pl"></ul>
 <details><summary>Réglage Google</summary><p>Colle ici ton « ID client OAuth ».</p><div class="field"><input type="text" id="cid" aria-label="ID client OAuth" autocomplete="off"></div></details>
 </section>
