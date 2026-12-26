@@ -518,7 +518,7 @@ function refused(code){
  say('« '+parts(t).title+' » ne se lit pas ici : rangé dans Bibliothèque → Indisponibles.'+(go?'':' Choisis un autre titre.'));
 }
 const ytOk=()=>cur?.id&&player?.getPlayerState&&player.getVideoData?.().video_id===cur.id;
-const playing=()=>cur?.id?ytOk()&&player.getPlayerState()===1:!a.paused;
+const playing=()=>cur?.id?!!player?.getPlayerState&&player.getPlayerState()===1:!a.paused;
 const time=()=>cur?.id?(ytOk()?player.getCurrentTime():0):a.currentTime;
 const length=()=>cur?.id?(ytOk()?player.getDuration():0):(isFinite(a.duration)?a.duration:0);
 const seek=s=>{if(!cur)return;const v=Math.max(0,Math.min(length(),s));if(cur.id){if(ytOk())player.seekTo(v,true)}else if(length())a.currentTime=v};
@@ -547,7 +547,7 @@ async function load(t,go,at=0){
 }
 function toggle(){
  if(!cur){const r=found();if(!r.length)return say('Ajoute d’abord un titre.');setQueue(r,'Titres likés');return load(r[0],true)}
- if(cur.id){if(!ytOk())return load(cur,true);playing()?player.pauseVideo():player.playVideo()}
+ if(cur.id){if(player?.getPlayerState?.()===1){player.pauseVideo();return}if(!ytOk())return load(cur,true);player.playVideo()}
  else a.paused?a.play().catch(()=>say('Ce fichier ne peut pas être lu.')):a.pause();
 }
 const on=id=>$(id).getAttribute('aria-pressed')==='true';
