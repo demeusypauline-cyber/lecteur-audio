@@ -299,7 +299,6 @@ body.over #toast{bottom:calc(16px + var(--safe))}
   #mini.vid #mnext{flex-basis:48px;width:48px}
 }
 
-<<<<<<< HEAD
 
 /* Mini-lecteur rose — composition inspirée du lecteur Spotify */
 #mini{
@@ -374,6 +373,4 @@ body.over #toast{bottom:calc(16px + var(--safe))}
   #mini #mlike{flex-basis:40px;width:40px}
   #mini #mplay{flex-basis:44px;width:44px}
 }
-=======
 .set.clean{min-height:48px;padding-left:16px;font-size:15px;color:var(--rose)}.set.clean:disabled{opacity:.5}
->>>>>>> a4003bf (Bouton pour supprimer les originaux déjà synchronisés)
