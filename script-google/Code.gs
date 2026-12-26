@@ -76,7 +76,7 @@ function likes(source) {
     (r.items || []).forEach(function (x) {
       var s = x.snippet;
       var id = s.resourceId ? s.resourceId.videoId : x.id;
-      titres.push([id, s.title, s.videoOwnerChannelTitle || s.channelTitle || '', s.thumbnails && s.thumbnails['default'] ? 1 : 0, album(s.description)]);
+      titres.push([id, s.title, s.videoOwnerChannelTitle || s.channelTitle || '', s.thumbnails && s.thumbnails['default'] ? 1 : 0, album(s.description), s.resourceId ? s.publishedAt : '']);
     });
     page = r.nextPageToken;
   } while (page && titres.length < 10000);

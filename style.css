@@ -12,6 +12,7 @@ svg{width:24px;height:24px;fill:currentColor;flex:none;display:block}
 .icon{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;flex:none;border-radius:50%}
 .n,.s{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .s{color:var(--soft);font-size:13px}
+.new .s::before{content:'Nouveau';display:inline-block;margin-right:6px;padding:0 6px;border-radius:3px;background:var(--rose);color:#121212;font-size:11px;font-weight:700;line-height:16px;vertical-align:1px}
 .lbl{flex:1;min-width:0}
 .pill{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 28px;border-radius:999px;background:#fff;color:#000;font-weight:700;cursor:pointer}
 .art,.cover{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256' fill='%23ee8fb0'%3E%3Cpath d='M210.3,56.34l-80-24A8,8,0,0,0,120,40V148.26A48,48,0,1,0,136,184V98.75l69.7,20.91A8,8,0,0,0,216,112V64A8,8,0,0,0,210.3,56.34Z'/%3E%3C/svg%3E") center/50% no-repeat,linear-gradient(145deg,#423e45,#000)}
