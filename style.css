@@ -196,7 +196,7 @@ h1{font-size:48px;margin-top:56px}#count{font-size:15px}
 #open{height:72px}#mart{width:52px;height:52px}#mini .n{font-size:15px}#mini .s{font-size:14px}
 #mini:not(.vid) #mnext{display:inline-flex}
 #mini .icon{width:52px}
-.vid #mart{display:none}.vid #mlike{display:none}#mini.vid{padding-left:76px;padding-right:16px}.vid #mslot{left:12px;width:56px;height:56px}.vid #rail{left:76px;right:16px}
+.vid #mart{display:block;position:absolute;left:8px;bottom:0;width:56px;height:56px;z-index:4;pointer-events:none}.vid #mlike{display:none}#mini.vid{padding-left:76px;padding-right:16px}.vid #mslot{left:12px;width:56px;height:56px}.vid #rail{left:76px;right:16px}.vid #mart{left:12px}
 #toast{max-width:480px}
 #np>div{max-width:680px;padding:16px 40px calc(40px + var(--safe))}
 .topbar{font-size:15px}
