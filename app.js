@@ -418,7 +418,7 @@ function getPlayer(){
  return ready||(ready=new Promise((ok,ko)=>{
   window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{playsinline:1,rel:0,controls:0,iv_load_policy:3},
    events:{onReady:()=>ok(player),onAutoplayBlocked:()=>say('Appuie sur Lecture pour reprendre.'),
-    onStateChange:e=>{if(!cur?.id)return;if(e.data===1){refusals=0;retry=false;player.unloadModule?.('captions');a.pause();player.setPlaybackRate?.(+$('rate').value)}if(e.data===0)ended();ui()},
+    onStateChange:e=>{if(!cur?.id)return;if(e.data===1){refusals=0;retry=false;player.unloadModule?.('captions');a.pause();player.setPlaybackRate?.(+$('rate').value)}if(e.data===2)ytPaused();if(e.data===0)ended();ui()},
     onError:e=>refused(e.data)}})};
   script('https://www.youtube.com/iframe_api').catch(()=>{ready=null;say('Pas de connexion internet : seuls tes fichiers peuvent être lus.');ko()});
  }));
@@ -517,7 +517,7 @@ function refused(code){
  purge(new Set([t.key]));draw();if(layers.includes('fileq'))drawQueue();
  say('« '+parts(t).title+' » ne se lit pas ici : rangé dans Bibliothèque → Indisponibles.'+(go?'':' Choisis un autre titre.'));
 }
-const ytOk=()=>cur?.id&&player?.getPlayerState&&player.getVideoData?.().video_id===cur.id;
+const ytOk=()=>cur?.id&&player?.getPlayerState&&player.getVideoData?.()?.video_id===cur.id;
 const playing=()=>cur?.id?!!player?.getPlayerState&&player.getPlayerState()===1:!a.paused;
 const time=()=>cur?.id?(ytOk()?player.getCurrentTime():0):a.currentTime;
 const length=()=>cur?.id?(ytOk()?player.getDuration():0):(isFinite(a.duration)?a.duration:0);
@@ -541,7 +541,7 @@ let url=null,resume=false;
 function savePos(){if(cur?.file&&a.currentTime>0)set('pos:'+cur.key,a.ended?0:a.currentTime)}
 let startAt=0;
 async function load(t,go,at=0){
- startAt=at;retry=false;
+ startAt=at;retry=false;leave=0;bgTry=t.id&&go&&document.hidden?Date.now():0;
  heard=content=posAt=0;counted=won=false;
  savePos();cur=t;atKey=t.key;say('');set('last',t.key);
  a.pause();if(player?.pauseVideo)player.pauseVideo();
@@ -559,13 +559,37 @@ async function load(t,go,at=0){
  if(layers.includes('fileq'))drawQueue();
 }
 function toggle(){
+ leave=bgTry=0; // pause voulue : elle ne dit rien sur l'arrière-plan
+ if(cur?.id&&!playing()&&!bgPlays(cur)&&bgStep())return;
  if(!cur){const r=found();if(!r.length)return say('Ajoute d’abord un titre.');setQueue(r,'Titres likés');return load(r[0],true)}
  if(cur.id){if(player?.getPlayerState?.()===1){player.pauseVideo();return}if(!ytOk())return load(cur,true);player.playVideo()}
  else a.paused?a.play().catch(()=>say('Ce fichier ne peut pas être lu.')):a.pause();
 }
 const on=id=>$(id).getAttribute('aria-pressed')==='true';
+// ---------- arrière-plan : on observe si YouTube continue quand l'appli n'est plus à l'écran, sans jamais le forcer ----------
+// 'yt-fond' : 'oui' ou 'non', propre à cet appareil, revu à chaque sortie de l'appli avec un titre YouTube en cours.
+let leave=0,leavePos=0,bgTry=0;
+const bgFound=v=>{leave=bgTry=0;if(get('yt-fond')!==v)set('yt-fond',v)};
+const bgPlays=t=>!document.hidden||!t.id||get('yt-fond')!=='non';
+document.addEventListener('visibilitychange',()=>{bgTry=0;leave=document.hidden&&cur?.id&&playing()?Date.now():0;leavePos=leave?time():0});
+function ytPaused(){if(document.hidden&&leave&&Date.now()-leave<12000)bgFound('non')} // coupé par YouTube juste après la sortie
+setInterval(()=>{
+ if(!document.hidden||!cur?.id)return;
+ if(leave&&Date.now()-leave>=12000){if(playing()&&(inAd()||time()-leavePos>3))bgFound('oui');else leave=0}
+ if(bgTry&&Date.now()-bgTry>=12000){if(playing())bgFound('oui');else{bgFound('non');step(1)}} // titre YouTube qui ne démarre pas en arrière-plan
+},1000);
+// Prochain titre qui peut jouer en arrière-plan. La place dans la liste ne bouge pas : les titres passés reviennent au retour dans l'appli.
+function bgStep(){
+ const u=upnext.findIndex(bgPlays),place_=atKey;let t;
+ if(u>=0)t=upnext.splice(u,1)[0];
+ else{const l=queue.filter(x=>bgPlays(x)&&!x.no),rest=l.filter(x=>x!==cur);if(!l.length)return;
+  if(on('shuf'))t=pick(rest.length?rest:l);else{const i=queue.findIndex(x=>x.key===(queue.includes(cur)?cur.key:atKey));t=queue.slice(i+1).find(x=>l.includes(x))||l[0]}}
+ if(!t)return;
+ load(t,true);atKey=place_;return true;
+}
 function step(d){
  if(!cur)return;
+ if(d>0&&document.hidden&&get('yt-fond')==='non'){const o=order(),n=upnext[0]||o[here(o)+1];if(n&&!bgPlays(n)&&bgStep())return true}
  if(d>0&&upnext.length){playNext(0);return true}
  const o=order(),n=o.length,i=here(o);if(!n)return;
  let k=d<0&&cur.key!==atKey&&i>=0?i:i+d;if(on('rep')&&!on('shuf'))k=(k+n)%n;
