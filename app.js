@@ -598,7 +598,7 @@ try{
  const r=indexedDB.open('lecteur',1);
  r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'key'});
  r.onsuccess=()=>{db=r.result;const q=store('readonly').getAll();q.onsuccess=()=>{
-  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));draw();restore();measure();syncAll()}};
+  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));draw();restore();measure();syncAll();scan()}};
 }catch(e){say('Ce navigateur ne garde pas les fichiers.')}
 
 // ---------- compte YouTube ----------
@@ -720,6 +720,81 @@ async function sync(quiet){
  }finally{syncing=false}
 }
 // À l'ouverture et au retour dans l'appli, au plus toutes les 5 minutes.
+// ---------- dossiers surveillés : Pauline montre un dossier une fois, l'appli y cherche les sons et demande lesquels suivre ----------
+// watch : [{id, handle, name, dirs:{chemin:{on, n}}, seen:[chemin/fichier]}], dans une base à part.
+let watch=[],watchDb=null,scanning=false,locked=[];
+const SOUND=/\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba)$/i;
+const watchStore=m=>watchDb.transaction('d',m).objectStore('d');
+const keepWatch=w=>new Promise((ok,ko)=>{const q=watchStore('readwrite').put(w).transaction;q.oncomplete=ok;q.onabort=()=>ko(q.error)});
+{const r=indexedDB.open('dossiers',1);r.onupgradeneeded=()=>r.result.createObjectStore('d',{keyPath:'id'});
+ r.onsuccess=()=>{watchDb=r.result;watchStore('readonly').getAll().onsuccess=e=>{watch=e.target.result;drawWatch();scan()}}}
+async function* sounds(dir,path=''){
+ const subs=[];
+ for await(const h of dir.values()){if(h.name.startsWith('.'))continue;if(h.kind==='directory')subs.push(h);else if(SOUND.test(h.name))yield [path,h]}
+ if(path.split('/').length<8)for(const h of subs)try{yield* sounds(h,path?path+'/'+h.name:h.name)}catch(e){} // dossier protégé par Android
+}
+async function scan(){
+ if(!db||!watchDb||scanning)return;scanning=true;let added=0,full=false;const fresh=[];locked=[];
+ for(const w of watch){
+  if(await w.handle.queryPermission({mode:'read'})!=='granted'){locked.push(w);continue}
+  const count={},seen=new Set(w.seen);
+  try{
+   for await(const [path,h] of sounds(w.handle)){
+    count[path]=(count[path]||0)+1;const at=path+'/'+h.name;
+    if(full||!w.dirs[path]?.on||seen.has(at))continue;
+    let f;try{f=await h.getFile();if(!f.size||Date.now()-f.lastModified<8000)continue; // encore en téléchargement
+     f=new File([await f.arrayBuffer()],f.name,{type:f.type||'audio/mpeg',lastModified:f.lastModified})}catch(e){continue}
+    // copie complète : l'original peut ensuite être supprimé du téléphone
+    const t={key:f.name+'|'+f.size,name:f.name.replace(/\.[^.]+$/,''),file:f,at:Date.now()};
+    if(!files.some(x=>x.key===t.key)){try{await saveFile(t)}catch(e){full=true;continue}files.push(t);added++;if(added%10===0)$('wstat').textContent=many(added,'nouveau titre').replace('nouveau titres','nouveaux titres')+'…'}
+    seen.add(at);w.keys={...w.keys,[at]:t.key};
+   }
+   for(const p in w.dirs)w.dirs[p].n=count[p]||0;
+   for(const p in count)if(!w.dirs[p]){w.dirs[p]={on:false,n:count[p]};fresh.push([w,p])}
+   w.seen=[...seen];await keepWatch(w);
+  }catch(e){w.gone=e.name==='NotFoundError'}
+ }
+ scanning=false;if(added){draw();measure();syncSoon();say(added>1?added+' nouveaux titres ajoutés':'1 nouveau titre ajouté')}
+ if(full)say('Pas assez de place sur cet appareil : certains fichiers n’ont pas été ajoutés.');
+ drawWatch();if(fresh.length)askDirs(fresh);
+}
+const dirName=(w,p)=>p?p.split('/').pop():w.name;
+function dirRow(w,p,changed){
+ const l=document.createElement('label'),s=document.createElement('span'),m=document.createElement('small'),i=document.createElement('input'),d=w.dirs[p];
+ l.className='set';i.type='checkbox';i.checked=d.on;s.textContent=dirName(w,p);m.textContent=(p?w.name+'/'+p+' • ':'')+many(d.n,'fichier');s.append(m);l.append(s,i);i.onchange=()=>changed(i.checked);return l;
+}
+// Fichiers du dossier déjà copiés partout : les originaux ne servent plus.
+function canDelete(w){
+ const by=new Map(files.map(t=>[t.key,t]));let safe=0,wait=0;
+ for(const k of Object.values(w.keys||{})){const t=by.get(k);if(t)t.drive?safe++:wait++}
+ return [safe,wait];
+}
+function drawWatch(){
+ $('wadd').hidden=!window.showDirectoryPicker;$('wno').hidden=!!window.showDirectoryPicker;
+ $('wallow').hidden=$('hallow').hidden=!locked.length;$('wstat').textContent='';
+ $('wlist').replaceChildren(...watch.flatMap(w=>{
+  const rows=Object.keys(w.dirs).sort().map(p=>dirRow(w,p,async v=>{w.dirs[p].on=v;await keepWatch(w);if(v)scan()})),p=document.createElement('p'),b=document.createElement('button'),n=document.createElement('span'),[safe,wait]=canDelete(w);
+  p.className='hint';p.textContent=w.gone?'Dossier « '+w.name+' » introuvable : il a été déplacé ou supprimé.':!rows.length?'« '+w.name+' » : aucun fichier audio pour le moment.':!safe&&!wait?'':!script_()?many(safe+wait,'titre')+' gardés dans le lecteur, sur cet appareil seulement.':wait?many(wait,'titre')+' en attente de synchronisation : ne supprime pas encore les originaux.':'Tout est dans le lecteur et dans ton Drive ('+many(safe,'titre')+') : tu peux supprimer les originaux.';
+  b.className='set';n.textContent='Ne plus surveiller « '+w.name+' »';b.append(n);b.onclick=()=>{watch=watch.filter(x=>x!==w);locked=locked.filter(x=>x!==w);watchStore('readwrite').delete(w.id);drawWatch();say('Les titres déjà ajoutés restent dans le lecteur.')};
+  return [...rows,p,b];
+ }));
+}
+function askDirs(l){
+ const want=new Set(l);
+ $('dlist').replaceChildren(...l.map(x=>{x[0].dirs[x[1]].on=true;const r=dirRow(x[0],x[1],v=>v?want.add(x):want.delete(x));x[0].dirs[x[1]].on=false;return r}));
+ $('dok').onclick=async()=>{back();for(const [w,p] of want)w.dirs[p].on=true;for(const w of new Set(l.map(x=>x[0])))await keepWatch(w);say(want.size?'Ajout des titres…':'');drawWatch();scan()};
+ show('dirsheet');
+}
+$('wadd').onclick=async()=>{
+ let h;try{h=await showDirectoryPicker({id:'musique',mode:'read'})}catch(e){if(e.name!=='AbortError')say('Ce dossier ne peut pas être ouvert : choisis-en un autre.');return}
+ for(const w of watch)if(await w.handle.isSameEntry(h))return say('Ce dossier est déjà surveillé.');
+ const w={id:crypto.randomUUID(),handle:h,name:h.name,dirs:{},seen:[]};watch.push(w);await keepWatch(w);$('wstat').textContent='Recherche des sons…';await scan();
+ if(!Object.keys(w.dirs).length)say('Aucun fichier audio dans ce dossier pour le moment.');
+};
+$('wallow').onclick=$('hallow').onclick=async()=>{for(const w of locked)try{await w.handle.requestPermission({mode:'read'})}catch(e){}scan()};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&watch.length)scan()});
+setInterval(()=>{if(!document.hidden&&watch.length)scan()},3e5);
+
 // ---------- synchronisation entre appareils, par le script Google et un dossier Drive ----------
 const device=get('appareil')||(()=>{const id=[...crypto.getRandomValues(new Uint8Array(8))].map(b=>b.toString(16).padStart(2,'0')).join('');set('appareil',id);return id})();
 const deviceName=Math.min(screen.width,screen.height)>=600?'Tablette':'Téléphone';
@@ -732,7 +807,7 @@ async function syncAll(){
  if(syncBusy){again_=true;return}
  syncBusy=true;syncAt=Date.now();
  try{await syncStats();const wait=await syncFiles();
-  status('Synchronisé à '+new Date().toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'})+(wait?' • '+wait:''));
+  drawWatch();status('Synchronisé à '+new Date().toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'})+(wait?' • '+wait:''));
  }catch(e){status(old_(e)?'Synchronisation : le script Google est à mettre à jour.':'Synchronisation interrompue : '+e.message)}
  syncBusy=false;if(again_){again_=false;syncSoon()}
 }
