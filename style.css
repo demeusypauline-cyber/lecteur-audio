@@ -65,13 +65,14 @@ h1{font-size:26px;font-weight:800;letter-spacing:-.02em;margin:32px 0 2px}
 #rail{position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:2px;background:#ffffff40}
 #bar{height:2px;width:0;border-radius:2px;background:#fff}
 #mslot,#mnext{display:none}
-/* Miniature YouTube à gauche du titre, à la taille des pochettes d’album. */
-#mini.vid{overflow:visible;padding-left:64px;padding-right:6px}
-.vid #mslot{display:block;position:absolute;left:8px;bottom:0;width:56px;height:56px}
-.vid #rail{left:64px;right:8px}
-.vid #mart,.vid #mlike{display:none}.vid #mnext{display:inline-flex}
-/* En mode YouTube réduit, afficher la pochette dans la barre ; la vidéo reste dans le lecteur agrandi. */
-#mini.vid{overflow:hidden;padding-left:64px;padding-right:6px}.vid #mslot{display:none}.vid #mart{display:block;position:absolute;left:8px;bottom:0;width:56px;height:56px;z-index:4;pointer-events:none}
+/* Pochette intégrée au mini-lecteur : elle reste dans le flux, à gauche du titre. */
+#mini.vid{overflow:hidden;padding-left:8px;padding-right:6px}
+#mini.vid #open{gap:10px}
+#mini.vid #mart{display:block;position:static;flex:none;width:56px;height:56px;border-radius:4px;pointer-events:none}
+#mini.vid #mslot{display:none}
+#mini.vid #rail{left:8px;right:8px}
+#mini.vid #mlike{display:none}
+#mini.vid #mnext{display:inline-flex}
 #video{box-shadow:0 4px 24px #000a}
 .like.toggle::after{display:none}
 .like .h2,.like[aria-pressed=true] .h1{display:none}.like[aria-pressed=true] .h2{display:block}
