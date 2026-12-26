@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mon lecteur audio</title>
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><meta name="theme-color" content="#141116">
+<meta name="claude:search" content="Un lecteur de fichiers audio pour téléphone. On choisit des fichiers, on les écoute, on avance ou recule de 10 secondes, on règle la vitesse, et la lecture reprend où on s'était arrêté.">
+<style>
+:root{--bg:#141116;--card:#1e1a21;--high:#29232d;--ink:#f4eef2;--soft:#a2949f;--rose:#ee8fb0;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+main{max-width:440px;margin:auto;padding:20px 18px 32px}
+h1{font-size:13px;font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--soft);text-align:center;margin:0 0 18px}
+.cover{width:min(58vw,230px);aspect-ratio:1;margin:0 auto 22px;border-radius:28px;display:grid;place-items:center;background:linear-gradient(145deg,#3a2733,#1e1a21);color:var(--rose)}
+.cover svg{width:36%;height:36%}
+#now{font-size:19px;font-weight:600;text-align:center;overflow-wrap:anywhere;min-height:1.4em;margin-bottom:12px}
+input[type=range]{width:100%;height:32px;margin:0;appearance:none;background:none}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--rose) var(--p,0%),var(--high) var(--p,0%))}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:var(--rose)}
+.times{display:flex;justify-content:space-between;color:var(--soft);font-size:12px;font-variant-numeric:tabular-nums}
+button,select,.add{font:inherit;color:var(--ink);background:none;border:0;border-radius:999px;min-width:48px;min-height:48px;cursor:pointer}
+:focus-visible,.add:focus-within{outline:2px solid var(--rose);outline-offset:2px}
+svg{width:26px;height:26px;fill:currentColor;vertical-align:middle}
+.btns{display:flex;justify-content:space-between;align-items:center;margin-top:8px}
+#play{width:72px;height:72px;background:var(--rose);color:#2a0f1a}
+#play svg{width:32px;height:32px}
+#play .p2,#play.on .p1{display:none}#play.on .p2{display:inline}
+.small{font-size:13px;font-weight:600;color:var(--soft)}
+.opts{display:flex;justify-content:space-between;align-items:center;margin:14px 0 22px}
+.opts button,select{color:var(--soft);font-size:13px;padding:0 14px}
+select{background:var(--card);text-align:center}
+button[aria-pressed=true]{color:var(--rose);background:var(--card)}
+.add{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;color:var(--rose);background:var(--high);margin-bottom:14px}
+.add input{position:absolute;opacity:0;width:1px;height:1px}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:center;border-radius:16px}
+li.on{background:var(--card)}
+li .t{flex:1;text-align:left;overflow-wrap:anywhere;padding:12px 14px;border-radius:16px}
+li.on .t{color:var(--rose);font-weight:600}
+li .x{color:var(--soft)}
+#msg{color:var(--soft);font-size:14px;text-align:center}
+#msg:empty{margin:0}
+.tabs{display:flex;gap:6px;background:var(--card);border-radius:999px;padding:4px;margin-bottom:20px}
+.tabs button{flex:1;color:var(--soft);font-weight:600}
+.tabs button[aria-selected=true]{background:var(--high);color:var(--rose)}
+[hidden]{display:none!important}
+.frame{aspect-ratio:16/9;min-height:200px;background:var(--card);border-radius:18px;overflow:hidden;margin-bottom:14px}
+.frame iframe{width:100%;height:100%;border:0;display:block}
+.field{display:flex;gap:8px;margin-bottom:14px}
+input[type=url],input[type=text]{flex:1;min-width:0;font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--high);border-radius:999px;padding:0 16px;min-height:48px}
+.main{background:var(--high);color:var(--rose);font-weight:600;padding:0 18px}
+.wide{width:100%;margin-bottom:14px}
+details{color:var(--soft);font-size:14px;margin-top:18px}
+summary{min-height:48px;display:flex;align-items:center;cursor:pointer}
+</style></head><body><main>
+<h1>Mon lecteur</h1>
+<nav class="tabs" role="tablist"><button id="tabF" role="tab" aria-selected="true">Mes fichiers</button><button id="tabY" role="tab" aria-selected="false">YouTube</button></nav>
+<section id="files-view">
+<div class="cover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div>
+<div id="now">Aucun fichier choisi</div>
+<input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position">
+<div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
+<div class="btns">
+ <button id="back" class="small" aria-label="Reculer de 10 secondes">−10</button>
+ <button id="prev" aria-label="Piste précédente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.500 6 8.500 6V6z"/></svg></button>
+ <button id="play" aria-label="Lecture"><svg viewBox="0 0 24 24" aria-hidden="true" class="p1"><path d="M8 5v14l11-7z"/></svg><svg viewBox="0 0 24 24" aria-hidden="true" class="p2"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg></button>
+ <button id="next" aria-label="Piste suivante"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18l8.500-6L6 6v12zM16 6v12h2V6z"/></svg></button>
+ <button id="fwd" class="small" aria-label="Avancer de 10 secondes">+10</button>
+</div>
+<div class="opts">
+ <button id="shuf" aria-pressed="false">Aléatoire</button>
+ <select id="rate" aria-label="Vitesse"><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option></select>
+ <button id="rep" aria-pressed="false">Répéter</button>
+</div>
+<label class="add">+ Ajouter des fichiers audio<input type="file" id="files" accept="audio/*" multiple></label>
+<p id="msg" role="status"></p>
+<ul id="list"></ul>
+</section>
+<section id="yt-view" hidden>
+<div class="frame"><div id="yt"></div></div>
+<form class="field" id="linkf"><input type="url" id="link" placeholder="Colle un lien YouTube" aria-label="Lien YouTube"><button class="main">Lire</button></form>
+<button class="main wide" id="login">Voir mes playlists</button>
+<p id="ymsg" role="status" class="small"></p>
+<ul id="pl"></ul>
+<details><summary>Réglage Google</summary><p>Colle ici ton « ID client OAuth ».</p><div class="field"><input type="text" id="cid" aria-label="ID client OAuth" autocomplete="off"></div></details>
+</section>
+<audio id="a" preload="metadata"></audio>
+</main>
+<script>
+const $=i=>document.getElementById(i),a=$('a');
+let tracks=[],i=-1,url=null,db=null,last=0,resume=false;
+const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}},set=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const fmt=s=>{s=Math.floor(s||0);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(s%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+x:m+':'+x};
+const fill=()=>$('seek').style.setProperty('--p',$('seek').value/10+'%');
+const say=t=>$('msg').textContent=t;
+const store=m=>db.transaction('t',m).objectStore('t');
+function draw(){
+ $('list').replaceChildren(...tracks.map((t,n)=>{
+  const li=document.createElement('li'),b=document.createElement('button'),d=document.createElement('button');
+  if(n===i)li.className='on';
+  b.className='t';b.textContent=t.name;b.onclick=()=>load(n,true);
+  d.className='x';d.textContent='✕';d.setAttribute('aria-label','Retirer '+t.name);d.onclick=()=>remove(n);
+  li.append(b,d);return li}));
+}
+function savePos(){if(i>=0&&a.currentTime>0)set('pos:'+tracks[i].key,a.ended?0:a.currentTime)}
+function load(n,go){
+ savePos();i=n;const t=tracks[n];
+ if(url)URL.revokeObjectURL(url);
+ url=URL.createObjectURL(t.file);a.src=url;a.playbackRate=+$('rate').value;
+ $('now').textContent=t.name;set('last',t.key);say('');draw();
+ if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:t.name});
+ if(go)a.play().catch(()=>say('Appuie sur Lecture.'));
+}
+function remove(n){
+ const t=tracks[n];if(db)try{store('readwrite').delete(t.key)}catch(e){}
+ if(n===i){a.pause();a.removeAttribute('src');a.load();i=-1;state(false);$('now').textContent='Aucun fichier choisi';$('cur').textContent=$('dur').textContent='0:00';$('seek').value=0;fill()}
+ tracks.splice(n,1);if(n<i)i--;draw();
+}
+const toggle=()=>{if(i<0){if(tracks.length)load(0,true);else say('Ajoute d’abord un fichier.');return}a.paused?a.play().catch(()=>say('Ce fichier ne peut pas être lu.')):a.pause()};
+const jump=s=>{if(i>=0&&isFinite(a.duration))a.currentTime=Math.min(a.duration,Math.max(0,a.currentTime+s))};
+const on=id=>$(id).getAttribute('aria-pressed')==='true';
+for(const id of ['shuf','rep']){$(id).setAttribute('aria-pressed',get(id)==='1');$(id).onclick=()=>{const v=!on(id);$(id).setAttribute('aria-pressed',v);set(id,v?'1':'0')}}
+let seen=[];
+function step(d){
+ const n=tracks.length;if(!n)return;
+ if(on('shuf')&&d>0){
+  if(i>=0)seen.push(tracks[i].key);
+  let left=tracks.map((t,k)=>k).filter(k=>k!==i&&!seen.includes(tracks[k].key));
+  if(!left.length){if(!on('rep'))return;seen=[];left=tracks.map((t,k)=>k).filter(k=>k!==i)}
+  if(left.length)load(left[Math.floor(Math.random()*left.length)],true);else{a.currentTime=0;a.play().catch(()=>{})}
+  return}
+ let k=i+d;if(on('rep'))k=(k+n)%n;
+ if(!tracks[k])return;
+ if(k===i){a.currentTime=0;a.play().catch(()=>{})}else load(k,true)}
+$('play').onclick=toggle;$('back').onclick=()=>jump(-10);$('fwd').onclick=()=>jump(10);$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+$('rate').onchange=e=>{a.playbackRate=+e.target.value;set('rate',e.target.value)};
+$('seek').oninput=e=>{fill();if(isFinite(a.duration))a.currentTime=e.target.value/1000*a.duration};
+a.onloadedmetadata=()=>{$('dur').textContent=fmt(a.duration);const p=+get('pos:'+tracks[i].key);if(resume&&p<a.duration-2)a.currentTime=p;resume=false};
+a.ontimeupdate=()=>{$('cur').textContent=fmt(a.currentTime);$('seek').value=a.duration?a.currentTime/a.duration*1000:0;fill();if(Date.now()-last>3000){last=Date.now();savePos()}};
+const state=v=>{$('play').classList.toggle('on',v);$('play').setAttribute('aria-label',v?'Pause':'Lecture')};
+a.onplay=()=>state(true);
+a.onpause=()=>{state(false);savePos()};
+a.onended=()=>{set('pos:'+tracks[i].key,0);step(1)};
+a.onerror=()=>{if(i>=0)say('Ce fichier ne peut pas être lu.')};
+addEventListener('pagehide',savePos);
+if('mediaSession'in navigator)for(const [k,f] of Object.entries({play:toggle,pause:toggle,previoustrack:()=>step(-1),nexttrack:()=>step(1),seekbackward:()=>jump(-10),seekforward:()=>jump(10)}))try{navigator.mediaSession.setActionHandler(k,f)}catch(e){}
+$('files').onchange=e=>{
+ for(const f of e.target.files){
+  const t={key:f.name+'|'+f.size,name:f.name.replace(/\.[^.]+$/,''),file:f};
+  if(tracks.some(x=>x.key===t.key))continue;
+  tracks.push(t);
+  if(db)try{const r=store('readwrite').put(t);r.transaction.onabort=()=>say('Pas assez de place : ce fichier ne sera pas gardé après fermeture.')}catch(x){say('Fichier non gardé après fermeture.')}
+ }
+ e.target.value='';draw();if(i<0&&tracks.length)load(0,false);
+};
+$('rate').value=get('rate')||'1';
+const noKeep=()=>say('Ce navigateur ne garde pas les fichiers : ajoute-les à chaque ouverture.');
+try{
+ const r=indexedDB.open('lecteur',1);
+ r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'key'});
+ r.onerror=noKeep;
+ r.onsuccess=()=>{db=r.result;const q=store('readonly').getAll();q.onsuccess=()=>{
+  tracks=q.result.concat(tracks.filter(t=>!q.result.some(x=>x.key===t.key)));draw();
+  const n=tracks.findIndex(t=>t.key===get('last'));if(i<0&&n>=0){resume=true;load(n,false)}}};
+}catch(e){noKeep()}
+</script><script>if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')</script>
+<script src="youtube.js"></script>
+</body></html>
