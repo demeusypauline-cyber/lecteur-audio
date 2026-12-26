@@ -85,13 +85,14 @@ function likes(source) {
 
 // Durée de chaque titre, et liste des vidéos verticales (pour écarter les Shorts).
 function durees(ids) {
-  var r = {}, verticales = [];
+  var r = {}, verticales = [], bloquees = [];
   ids = ids.slice(0, 10000).map(verifier);
   for (var k = 0; k < ids.length; k += 50) {
-    YouTube.Videos.list('contentDetails,player', { id: ids.slice(k, k + 50).join(), maxHeight: 720 }).items.forEach(function (v) {
+    YouTube.Videos.list('contentDetails,player,status', { id: ids.slice(k, k + 50).join(), maxHeight: 720 }).items.forEach(function (v) {
       r[v.id] = v.contentDetails.duration;
       if (Number(v.player.embedWidth) < 0.9 * Number(v.player.embedHeight)) verticales.push(v.id);
+      if (v.status.embeddable === false) bloquees.push(v.id);
     });
   }
-  return { durees: r, verticales: verticales };
+  return { durees: r, verticales: verticales, bloquees: bloquees };
 }

@@ -82,7 +82,7 @@ h1{font-size:26px;font-weight:800;letter-spacing:-.02em;margin:32px 0 2px}
 .page{position:fixed;inset:0;z-index:1;overflow:auto;overscroll-behavior:contain;background:var(--bg);padding:16px 16px calc(80px + var(--nav) + var(--safe))}
 body.vid .page{padding-bottom:calc(224px + var(--nav) + var(--safe))}
 #lib h1{margin:8px 0 16px}
-.chips{display:flex;gap:8px;margin-bottom:16px}
+.chips{display:flex;gap:8px;margin:0 -16px 16px;padding:0 16px;overflow-x:auto;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}.chips button{flex:none}
 .chips button{min-height:36px;padding:0 16px;border-radius:999px;background:#ffffff1a;font-size:14px}
 .chips [aria-pressed=true]{background:var(--rose);color:#000}
 #lib .hint{margin:16px 0 4px;color:var(--soft);font-size:13px}

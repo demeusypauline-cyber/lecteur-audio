@@ -33,8 +33,10 @@ let queue=[],cur=null,db=null,sortBy=get('sort')||'recent';
 const cmp=(x,y)=>x.localeCompare(y,'fr',{sensitivity:'base'});
 const plain=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 // « Récents » : les derniers fichiers ajoutés, puis les J’aime du plus récent au plus ancien.
+// t.no : titre que YouTube refuse de lire ici ('embed' : annoncé par YouTube, 'err' : constaté à la lecture). Rangé à part, jamais dans une liste de lecture.
+const live=()=>yt.filter(t=>!t.no);
 function all(){
- const l=files.slice().reverse().concat(yt),by=sortBy;
+ const l=files.slice().reverse().concat(live()),by=sortBy;
  if(by==='title')l.sort((x,y)=>cmp(parts(x).title,parts(y).title));
  if(by==='artist')l.sort((x,y)=>cmp(parts(x).artist,parts(y).artist)||cmp(parts(x).title,parts(y).title));
  return l;
@@ -62,6 +64,10 @@ function order(){
  fill();return mixed;
 }
 const here=o=>on('shuf')?mixAt:o.findIndex(t=>t.key===atKey);
+function purge(bad){ // clés à retirer des listes en cours
+ const same=mixFor===queue,not=t=>!bad.has(t.key);mixAt-=mixed.slice(0,mixAt+1).filter(t=>!not(t)).length;
+ queue=queue.filter(not);mixed=mixed.filter(not);upnext=upnext.filter(not);if(same)mixFor=queue;
+}
 function unqueue(t){
  const same=mixFor===queue,not=x=>x!==t;mixAt-=mixed.slice(0,mixAt+1).filter(x=>x===t).length;
  queue=queue.filter(not);mixed=mixed.filter(not);upnext=upnext.filter(not);if(same)mixFor=queue;
@@ -148,7 +154,7 @@ const slug=n=>{const p=plain(n.replace(/[\s([]+(feat|ft|featuring)\b.*$/i,''));r
 const artistKey=t=>slug(parts(t).artist),albumKey=t=>albumOf(t)&&slug(albumOf(t))+'|'+artistKey(t);
 function groups(kind){
  const m=new Map();
- for(const t of files.slice().reverse().concat(yt)){
+ for(const t of files.slice().reverse().concat(live())){
   const key=kind==='album'?albumKey(t):artistKey(t);if(!key)continue;
   if(!m.has(key))m.set(key,{key,kind,name:kind==='album'?albumOf(t):parts(t).artist,artist:parts(t).artist,list:[]});
   m.get(key).list.push(t);
@@ -160,9 +166,10 @@ const face=g=>g.list.find(t=>t.thumb||t.tag?.pic)||g.list[0];
 let libKind=get('lib')||'artist',libSort=get('lsort')||'recent';
 const pageKey={artist:'',album:''};
 function drawLib(){
- $('cart').setAttribute('aria-pressed',libKind==='artist');$('calb').setAttribute('aria-pressed',libKind==='album');$('crank').setAttribute('aria-pressed',libKind==='rank');
- $('lsort').hidden=libKind==='rank';$('lplay').hidden=libKind!=='rank';$('llist').classList.toggle('rank',libKind==='rank');
+ $('cart').setAttribute('aria-pressed',libKind==='artist');$('calb').setAttribute('aria-pressed',libKind==='album');$('crank').setAttribute('aria-pressed',libKind==='rank');$('cno').setAttribute('aria-pressed',libKind==='no');
+ $('lsort').hidden=libKind==='rank'||libKind==='no';$('lplay').hidden=libKind!=='rank';$('llist').classList.toggle('rank',libKind==='rank');
  if(libKind==='rank')return drawRank();
+ if(libKind==='no')return drawNo();
  const q=plain($('lq').value.trim()),every=groups(libKind),l=every.filter(g=>!q||plain(g.name+' '+g.artist).includes(q));
  if(libSort==='title')l.sort((x,y)=>cmp(x.name,y.name));
  if(libSort==='count')l.sort((x,y)=>y.list.length-x.list.length);
@@ -177,9 +184,20 @@ function drawLib(){
  $('lempty').children[0].textContent=q?'Aucun résultat':old?'Pas encore d’albums':libKind==='album'?'Aucun album':'Aucun artiste';
  $('lempty').children[1].textContent=q?'Vérifie l’orthographe.':old?'Actualise tes titres likés une fois pour récupérer leurs albums.':'Ils apparaîtront avec tes titres.';
 }
+function drawNo(){
+ const q=plain($('lq').value.trim()),l=[...yt.filter(t=>t.no).map(t=>[t,'Seulement sur YouTube Music']),...json('yt-gone',[]).map(t=>[{...t,key:'yt:'+t.id,name:t.name||'Titre inconnu'},'Supprimé ou privé'])];
+ const shown=l.filter(([t])=>!q||plain(parts(t).title+' '+parts(t).artist).includes(q));
+ $('lcount').textContent=many(l.length,'titre')+' • touche un titre pour l’ouvrir dans YouTube Music';
+ $('llist').replaceChildren(...shown.map(([t,why])=>{
+  const li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,why].filter(Boolean).join(' • ');
+  b.className='t';b.append(art(t),x);b.onclick=()=>openMusic(t);li.append(b);if(t.no)li.append(btn('x','Options de '+t.name,'dots',()=>sheet(t)));return li}));
+ $('lempty').hidden=shown.length>0;$('lsync').hidden=true;
+ $('lempty').children[0].textContent=q?'Aucun résultat':'Aucun titre indisponible';
+ $('lempty').children[1].textContent=q?'Vérifie l’orthographe.':'Les titres que YouTube refuse de lire ici seront rangés dans cette page.';
+}
 function drawRank(){
  const q=plain($('lq').value.trim()),plays_=k=>Object.values(plays).reduce((x,M)=>x+(M.t[k]?.[1]||0),0);
- const l=files.concat(yt).filter(t=>t.key in notes).map(t=>[t,noteOf(t),plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
+ const l=files.concat(live()).filter(t=>t.key in notes).map(t=>[t,noteOf(t),plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
  const order=l.map(x=>x[0]),shown=l.map((x,i)=>[...x,i+1]).filter(([t])=>!q||plain(parts(t).title+' '+parts(t).artist).includes(q));
  $('lcount').textContent=many(l.length,'titre')+' noté'+(l.length>1?'s':'')+' • +20 % si tu écoutes 80 %, −20 % si tu passes avant 30 %';
  $('llist').replaceChildren(...shown.map(([t,n,,place])=>{const li=row(t,order,'Classement');li.style.counterSet='r '+place;li.querySelector('.s').textContent=[parts(t).artist,noteText(t)].filter(Boolean).join(' • ');return li}));
@@ -321,10 +339,21 @@ function getPlayer(){
  return ready||(ready=new Promise((ok,ko)=>{
   window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{playsinline:1,rel:0,controls:0,iv_load_policy:3},
    events:{onReady:()=>ok(player),onAutoplayBlocked:()=>say('Appuie sur Lecture pour reprendre.'),
-    onStateChange:e=>{if(!cur?.id)return;if(e.data===1){retry=false;player.unloadModule?.('captions');a.pause();player.setPlaybackRate?.(+$('rate').value)}if(e.data===0)ended();ui()},
-    onError:e=>say([101,150].includes(e.data)?'Ce titre refuse la lecture hors de YouTube.':e.data===100?'Ce titre n’existe plus sur YouTube.':'YouTube ne peut pas lire ce titre (erreur '+e.data+').')}})};
+    onStateChange:e=>{if(!cur?.id)return;if(e.data===1){refusals=0;retry=false;player.unloadModule?.('captions');a.pause();player.setPlaybackRate?.(+$('rate').value)}if(e.data===0)ended();ui()},
+    onError:e=>refused(e.data)}})};
   script('https://www.youtube.com/iframe_api').catch(()=>{ready=null;say('Pas de connexion internet : seuls tes fichiers peuvent être lus.');ko()});
  }));
+}
+// Titre refusé par YouTube : on le range dans « Indisponibles » et on passe au suivant, sans toucher à sa note.
+let refusals=0;
+function refused(code){
+ const t=cur;if(!t?.id)return;
+ if(![100,101,150].includes(code))return say('YouTube ne peut pas lire ce titre (erreur '+code+').');
+ const mine=yt.find(x=>x.key===t.key);if(mine){mine.no='err';set('yt-tracks',JSON.stringify(yt))}
+ upnext=upnext.filter(x=>x.key!==t.key);const next=mixAt+1;mixed=mixed.filter((x,i)=>i<next||x.key!==t.key);
+ const go=++refusals<=5&&coming().some(x=>x.key!==t.key)&&step(1);
+ purge(new Set([t.key]));draw();if(layers.includes('fileq'))drawQueue();
+ say('« '+parts(t).title+' » ne se lit pas ici : rangé dans Bibliothèque → Indisponibles.'+(go?'':' Choisis un autre titre.'));
 }
 const ytOk=()=>cur?.id&&player?.getPlayerState&&player.getVideoData?.().video_id===cur.id;
 const playing=()=>cur?.id?ytOk()&&player.getPlayerState()===1:!a.paused;
@@ -538,11 +567,11 @@ async function details(ids){
  const out={};if(!ids.length)return out;
  if(script_()){
   const r=await ask('durees',{ids});
-  for(const id in r.durees)out[id]={d:r.durees[id],v:r.verticales?+r.verticales.includes(id):undefined};
+  for(const id in r.durees)out[id]={b:r.bloquees?.includes(id),d:r.durees[id],v:r.verticales?+r.verticales.includes(id):undefined};
   return out;
  }
- for(let k=0;k<ids.length;k+=50)for(const x of (await api('videos',{part:'contentDetails,player',maxHeight:720,id:ids.slice(k,k+50).join()})).items||[])
-  out[x.id]={d:x.contentDetails?.duration,v:+(+x.player?.embedWidth<.9*+x.player?.embedHeight)};
+ for(let k=0;k<ids.length;k+=50)for(const x of (await api('videos',{part:'contentDetails,player,status',maxHeight:720,id:ids.slice(k,k+50).join()})).items||[])
+  out[x.id]={b:x.status?.embeddable===false,d:x.contentDetails?.duration,v:+(+x.player?.embedWidth<.9*+x.player?.embedHeight)};
  return out;
 }
 // Un Short : vidéo verticale de 3 minutes maximum, qui n'est pas un morceau officiel d'album.
@@ -581,12 +610,12 @@ async function sync(quiet){
   const before=new Map(yt.map(t=>[t.id,t]));
   const shorts=new Set(json('yt-shorts',[]).filter(id=>found.has(id))),all_=found.size;
   const swapped=ytKept();for(const id of [...shorts,...swapped])found.delete(id);
-  for(const t of found.values()){const b=before.get(t.id);if(b?.dur)t.dur=b.dur;if(b?.v!==undefined)t.v=b.v}
+  for(const t of found.values()){const b=before.get(t.id);if(b?.dur)t.dur=b.dur;if(b?.v!==undefined)t.v=b.v;if(b?.no!==undefined)t.no=b.no}
   // Date du J'aime donnée par YouTube ; si elle manque ou paraît fausse (presque tout « récent »), date de première apparition ici.
   {const l=[...found.values()],odd=l.length>50&&l.filter(isNew).length>l.length/2;
    for(const t of l)if(odd||!t.at){const b=before.get(t.id);t.at=b?(odd&&!b.seen?0:b.at||0):before.size?Date.now():0;if(!b&&before.size)t.seen=1;else if(b?.seen)t.seen=1}}
-  const missing=[...found.values()].filter(t=>t.dur===undefined||t.v===undefined).map(t=>t.id);
-  if(missing.length){tell('Lecture des durées…');const d=await details(missing);for(const id of missing){const t=found.get(id);t.dur=seconds(d[id]?.d);if(d[id]?.v!==undefined)t.v=d[id].v}}
+  const missing=[...found.values()].filter(t=>t.dur===undefined||t.v===undefined||t.no===undefined||t.no==='embed').map(t=>t.id);
+  if(missing.length){tell('Lecture des durées…');const d=await details(missing);for(const id of missing){const t=found.get(id);if(d[id]||t.dur===undefined)t.dur=seconds(d[id]?.d);t.no=d[id]?.b?'embed':t.no==='err'?'err':d[id]||t.no===undefined?'':t.no;if(d[id]?.v!==undefined)t.v=d[id].v}}
   for(const t of [...found.values()])if(isShort(t)){shorts.add(t.id);found.delete(t.id)}
   set('yt-shorts',JSON.stringify([...shorts]));report.push('Shorts masqués : '+shorts.size,...(swapped.size?['Remplacés par un fichier : '+swapped.size]:[]));
   // Liste nettement plus courte lors d'une actualisation automatique : réponse sans doute incomplète, on ne retire rien.
@@ -597,7 +626,10 @@ async function sync(quiet){
    if(Date.now()-c.at>6e5){touched.delete(id);continue}
    if(!c.liked)found.delete(id);else if(!found.has(id))fresh.push(c.t);
   }
-  const kept_=ytKept(),next=[...fresh,...found.values()].filter(t=>!kept_.has(t.id)),sig=l=>l.map(t=>[t.id,t.name,t.artist,t.album,t.dur,t.v,!!t.link,t.at].join()).join('|'),same=sig(next)===sig(yt);
+  const kept_=ytKept(),next=[...fresh,...found.values()].filter(t=>!kept_.has(t.id)),sig=l=>l.map(t=>[t.id,t.name,t.artist,t.album,t.dur,t.v,!!t.link,t.at,t.no].join()).join('|'),same=sig(next)===sig(yt);
+  {const old=new Map([...json('yt-gone',[]).map(t=>[t.id,t]),...before]),ids=[...gone].filter(id=>!found.has(id)&&!kept_.has(id));
+   set('yt-gone',JSON.stringify(ids.map(id=>{const o=old.get(id);return {id,name:o?.name||'',artist:o?.artist||'',thumb:o?.name?o.thumb:''}})))}
+  const no=next.filter(t=>t.no);report.push('Lisibles seulement sur YouTube Music : '+no.length);if(no.length)purge(new Set(no.map(t=>t.key)));
   if(!same){yt=next;set('yt-tracks',JSON.stringify(yt));draw()}
   if(only)set('yt-src','ytm');
   set('yt-at',Date.now());set('yt-report',report.join('\n'));$('report').textContent=report.join('\n');
@@ -719,7 +751,7 @@ for(const b of $('sortsheet').querySelectorAll('button'))b.onclick=()=>{
 $('sortb').onclick=()=>{sorting='likes';showSort();show('sortsheet')};
 $('lsort').onclick=()=>{sorting='lib';showSort();show('sortsheet')};
 $('lq').oninput=()=>{drawLib();mark()};
-for(const [id,k] of [['cart','artist'],['calb','album'],['crank','rank']])$(id).onclick=()=>{libKind=k;set('lib',k);drawLib();mark();$('lib').scrollTop=0};
+for(const [id,k] of [['cart','artist'],['calb','album'],['crank','rank'],['cno','no']])$(id).onclick=()=>{libKind=k;set('lib',k);drawLib();mark();$('lib').scrollTop=0};
 $('lsync').onclick=()=>$('sync').click();
 $('tlikes').onclick=async()=>{if(!layers.length)scrollTo({top:0,behavior:'smooth'});while(layers.length)await back()};
 for(const [id,k] of [['tlib','lib'],['trecap','recap']])$(id).onclick=async()=>{
@@ -741,11 +773,12 @@ $('mix').onclick=$('mix2').onclick=()=>{
 let picked=null;
 function sheet(t){
  picked=t;$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t)+' • '+noteText(t);art(t,$('sart'));
- $('sswap').hidden=!t.id;$('sshare').hidden=$('smusic').hidden=!t.id;$('sartist').hidden=!artistKey(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
+ $('sswap').hidden=!t.id;$('snext').hidden=!!t.no;$('sback').hidden=t.no!=='err';$('sshare').hidden=$('smusic').hidden=!t.id;$('sartist').hidden=!artistKey(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
  show('sheet');
 }
 for(const id of ['sheet','sortsheet','fileq'])$(id).onclick=e=>{if(e.target===$(id))back()};
 $('snext').onclick=async()=>{await back();if(!cur){setQueue(found(),'Titres likés');return load(picked,true)}upnext.push(picked);say('Ajouté à la file d’attente')};
+$('sback').onclick=async()=>{await back();picked.no='';set('yt-tracks',JSON.stringify(yt));draw();say('Titre remis dans ta liste.')};
 $('sswap').onclick=()=>{swapOut=picked;swapOn=playing();$('swapfile').click();back()};
 $('sshare').onclick=async()=>{await back();share(picked)};
 // Ouvre l'appli YouTube Music (ou son site), seule autorisée à jouer en arrière-plan.
