@@ -16,12 +16,31 @@ function art(t,el=document.createElement('span')){
  let h=0;for(const c of t.name)h=(h*31+c.charCodeAt(0))%55;
  el.textContent=(t.name[0]||'♪').toUpperCase();el.style.background=`linear-gradient(145deg,hsl(${300+h} 55% 62%),hsl(${300+h} 50% 28%))`;return el;
 }
+// Deuxième ligne « Auteur • Durée ». Pour un fichier « Auteur - Titre », le nom est découpé.
+const parts=t=>{const m=!t.id&&t.name.match(/^(.+?) - (.+)$/);return m?{title:m[2],artist:m[1]}:{title:t.name,artist:t.artist||''}};
+const sub=t=>[parts(t).artist,t.dur?fmt(t.dur):''].filter(Boolean).join(' • ');
+function label(t){
+ const box=document.createElement('span'),n=document.createElement('span'),s=document.createElement('span');
+ box.className='lbl';n.className='n';s.className='s';n.textContent=parts(t).title;s.textContent=sub(t);box.append(n,s);return box;
+}
+// Durée des fichiers du téléphone, lue un fichier après l'autre.
+let measuring=false;
+async function measure(){
+ if(measuring)return;measuring=true;let t,done=0;
+ while((t=files.find(t=>t.dur===undefined))){
+  const u=URL.createObjectURL(t.file),m=new Audio();m.preload='metadata';
+  t.dur=await new Promise(ok=>{m.onloadedmetadata=()=>ok(isFinite(m.duration)?m.duration:0);m.onerror=()=>ok(0);setTimeout(ok,5000,0);m.src=u});
+  URL.revokeObjectURL(u);done++;
+  if(db&&files.includes(t))try{store('readwrite').put(t)}catch(e){}
+ }
+ measuring=false;if(done)draw();
+}
 function draw(){
  const rows=all();
  $('list').replaceChildren(...rows.map(t=>{
   const li=document.createElement('li'),b=document.createElement('button');li.dataset.key=t.key;
   if(cur&&t.key===cur.key)li.className='on';
-  b.className='t';b.append(art(t),t.name);b.onclick=()=>{queue=rows;seen=[];load(t,true)};li.append(b);
+  b.className='t';b.append(art(t),label(t));b.onclick=()=>{queue=rows;seen=[];load(t,true)};li.append(b);
   if(t.file){const d=document.createElement('button');d.className='x';d.textContent='✕';d.setAttribute('aria-label','Retirer '+t.name);d.onclick=()=>remove(t);li.append(d)}
   return li}));
 }
@@ -51,7 +70,7 @@ function savePos(){if(cur?.file&&a.currentTime>0)set('pos:'+cur.key,a.ended?0:a.
 async function load(t,go){
  savePos();cur=t;say('');set('last',t.key);
  a.pause();if(player?.pauseVideo)player.pauseVideo();
- $('now').textContent=$('mt').textContent=t.name;art(t,$('mart'));
+ $('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=parts(t).artist;art(t,$('mart'));
  if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:t.name});
  showLike(false);
  if(t.id){
@@ -128,7 +147,7 @@ $('files').onchange=e=>{
   files.push(t);
   if(db)try{const r=store('readwrite').put(t);r.transaction.onabort=()=>say('Pas assez de place : ce fichier ne sera pas gardé après fermeture.')}catch(x){say('Fichier non gardé après fermeture.')}
  }
- e.target.value='';draw();
+ e.target.value='';draw();measure();
 };
 function remove(t){
  if(db)try{store('readwrite').delete(t.key)}catch(e){}
@@ -141,7 +160,7 @@ try{
  const r=indexedDB.open('lecteur',1);
  r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'key'});
  r.onsuccess=()=>{db=r.result;const q=store('readonly').getAll();q.onsuccess=()=>{
-  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));draw();restore()}};
+  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));draw();restore();measure()}};
 }catch(e){say('Ce navigateur ne garde pas les fichiers.')}
 
 // ---------- compte YouTube ----------
@@ -156,7 +175,9 @@ async function pages(path,params){
  do{const j=await api(path,{maxResults:50,...params,...(page&&{pageToken:page})});out=out.concat(j.items||[]);page=j.nextPageToken}while(page&&out.length<10000);
  return out;
 }
-const track=(id,sn)=>({key:'yt:'+id,id,name:sn.title,thumb:sn.thumbnails?.default?.url});
+const author=n=>(n||'').replace(/ - Topic$|\s*VEVO$/i,'');
+const track=(id,sn)=>({key:'yt:'+id,id,name:sn.title,artist:author(sn.videoOwnerChannelTitle),thumb:sn.thumbnails?.default?.url});
+const seconds=d=>{const m=/P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(d||'')||[];return(+m[1]||0)*86400+(+m[2]||0)*3600+(+m[3]||0)*60+(+m[4]||0)};
 async function sync(){
  try{say('Récupération de tes titres aimés…');
   const liste=id=>pages('playlistItems',{part:'snippet',playlistId:id});
@@ -170,7 +191,12 @@ async function sync(){
   }
   const found=new Map();
   for(const x of items)if(x.snippet.thumbnails?.default){const id=x.snippet.resourceId.videoId;found.set(id,track(id,x.snippet))} // ni privées ni supprimées
-  const n=found.size,absents=items.length-n;
+  const n=found.size,absents=items.length-n,ids=[...found.keys()];
+  say('Lecture des durées…');
+  for(let k=0;k<ids.length;k+=50){
+   const j=await api('videos',{part:'contentDetails',id:ids.slice(k,k+50).join()});
+   for(const v of j.items||[])if(found.has(v.id))found.get(v.id).dur=seconds(v.contentDetails?.duration);
+  }
   for(const t of yt)if(t.link&&!found.has(t.id))found.set(t.id,t); // les titres ajoutés par lien restent
   yt=[...found.values()];set('yt-tracks',JSON.stringify(yt));
   draw();say(n+' titre(s) récupéré(s) ('+source+'), '+absents+' indisponible(s) ou en double.');
@@ -221,9 +247,9 @@ $('linkf').onsubmit=async e=>{
  if(!id)return say('Colle le lien d’un titre YouTube.');
  let t=yt.find(t=>t.id===id);
  if(!t){
-  let name='Titre YouTube';
-  try{name=(await (await fetch('https://www.youtube.com/oembed?format=json&url=https://youtu.be/'+id)).json()).title||name}catch(x){}
-  t={key:'yt:'+id,id,name,thumb:'https://i.ytimg.com/vi/'+id+'/default.jpg',link:true};yt.push(t);set('yt-tracks',JSON.stringify(yt));
+  let name='Titre YouTube',artist='';
+  try{const j=await (await fetch('https://www.youtube.com/oembed?format=json&url=https://youtu.be/'+id)).json();name=j.title||name;artist=author(j.author_name)}catch(x){}
+  t={key:'yt:'+id,id,name,artist,thumb:'https://i.ytimg.com/vi/'+id+'/default.jpg',link:true};yt.push(t);set('yt-tracks',JSON.stringify(yt));
  }
  $('link').value='';draw();say('Ajouté à ta musique.');
 };

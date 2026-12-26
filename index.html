@@ -94,6 +94,12 @@ body.dock main{padding-bottom:320px}
 #video iframe{width:100%;height:100%;border:0;display:block}
 #slot{height:240px;margin:12px 0 28px}
 .np .cover.gone{display:none}
+.lbl{min-width:0;display:flex;flex-direction:column}
+.lbl .n,.lbl .s{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.lbl .s{font-size:13px;font-weight:400;color:var(--soft)}
+li .t{min-width:0}
+.np #now.title{margin-bottom:0}
+#by{color:var(--soft);margin-bottom:10px}
 </style></head><body><main>
 <h1>Ma musique</h1>
 <div class="top">
@@ -108,7 +114,7 @@ body.dock main{padding-bottom:320px}
 <form class="field" id="linkf"><input type="url" id="link" aria-label="Lien YouTube"><button class="main">Ajouter</button></form>
 <p>ID client OAuth Google</p>
 <div class="field"><input type="text" id="cid" aria-label="ID client OAuth" autocomplete="off"></div>
-<p>Version 13</p></details>
+<p>Version 14</p></details>
 </main>
 <div id="mini" class="mini" hidden><button id="open" class="open" aria-label="Ouvrir le morceau en cours"><span id="mart" class="art"></span><span id="mt" class="mt"></span></button><button id="mplay" aria-label="Lecture ou pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><div id="bar" class="bar"></div></div>
 <div id="np" class="np" hidden><div>
@@ -116,6 +122,7 @@ body.dock main{padding-bottom:320px}
 <div class="cover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div>
 <div id="slot" hidden></div>
 <div id="now" class="title"></div>
+<div id="by"></div>
 <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position">
 <div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
 <div class="btns">
