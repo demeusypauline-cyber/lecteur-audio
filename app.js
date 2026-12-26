@@ -5,7 +5,7 @@ const json=(k,d)=>{try{return JSON.parse(get(k))||d}catch(e){return d}};
 const fmt=s=>{s=Math.floor(s||0);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(s%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+x:m+':'+x};
 // Message en bas de l'écran ; il s'efface seul, sauf pendant une opération en cours (« … »).
 let toastEnd;
-const say=t=>{const e=$('toast');clearTimeout(toastEnd);e.textContent=t;e.hidden=!t;if(t&&!t.endsWith('…'))toastEnd=setTimeout(()=>{e.hidden=true},5000)};
+const say=t=>{const e=$('toast');clearTimeout(toastEnd);e.textContent=t;e.hidden=!t;e.onclick=null;if(t&&!t.endsWith('…'))toastEnd=setTimeout(()=>{e.hidden=true},5000)};
 const icon=(e,n)=>e.querySelector('use').setAttribute('href','#i-'+n);
 
 // Une panne imprévue s'affiche au lieu de rester muette.
@@ -97,7 +97,7 @@ function btn(cls,name,ic,go){const b=document.createElement('button');b.classNam
 function setQueue(rows,from){queue=rows;seen=[];$('from').textContent=from}
 function row(t,rows,from){
  const li=document.createElement('li'),b=document.createElement('button');li.dataset.key=t.key;
- b.className='t';b.append(art(t),label(t));b.onclick=()=>{if(t.id&&$('ytm').checked)return openMusic(t);setQueue(rows,from);load(t,true)};li.append(b);
+ b.className='t';b.append(art(t),label(t));b.onclick=()=>{setQueue(rows,from);load(t,true)};li.append(b);
  if(t.id)li.append(btn('x sh','Partager '+t.name,'share',()=>share(t)));
  li.append(btn('x','Options de '+t.name,'dots',()=>sheet(t)));
  return li;
@@ -150,7 +150,7 @@ function drawPage(kind){
  say_.textContent=(kind==='album'?'Album • ':'')+many(g.list.length,'titre');
  by.hidden=kind!=='album';by.textContent=g.artist;by.onclick=()=>openPage('artist',artistKey(g.list[0]));
  p.querySelector('.rows').replaceChildren(...g.list.map(t=>row(t,g.list,g.name)));
- p.querySelector('.pgo').onclick=()=>{if(cur&&queue===g.list)return toggle();if(g.list.length)start(g.list,g.name)};
+ p.querySelector('.pgo').onclick=()=>{if(cur&&!away&&queue===g.list)return toggle();if(g.list.length)start(g.list,g.name)};
  p.group=g.list;
  const al=kind==='artist'?groups('album').filter(x=>artistKey(x.list[0])===g.key):[];
  cards.hidden=!al.length;
@@ -164,7 +164,7 @@ async function openPage(kind,key){
  while(layers.length&&layers.at(-1)!=='lib'&&!(kind==='album'&&layers.at(-1)==='artist'))await back();
  pageKey[kind]=key;show(kind);$(kind).scrollTop=0;drawPages();ui();
 }
-const start=(rows,from)=>{const t=rows[on('shuf')?Math.floor(Math.random()*rows.length):0];if(t.id&&$('ytm').checked)return openMusic(t);setQueue(rows,from);load(t,true)};
+const start=(rows,from)=>{const t=rows[on('shuf')?Math.floor(Math.random()*rows.length):0];setQueue(rows,from);load(t,true)};
 
 // ---------- lecteur YouTube officiel (la vidéo reste toujours visible) ----------
 let player=null,ready=null,token=null;
@@ -188,7 +188,16 @@ const seek=s=>{if(!cur)return;const v=Math.max(0,Math.min(length(),s));if(cur.id
 // ---------- lecture commune ----------
 let url=null,resume=false;
 function savePos(){if(cur?.file&&a.currentTime>0)set('pos:'+cur.key,a.ended?0:a.currentTime)}
+// Avec l'option « Ouvrir dans YouTube Music », un titre YouTube n'est jamais lu ici.
+// « away » retient ce titre, pour que « suivant » reparte du bon endroit de la file.
+let away=null;
+const elsewhere=t=>!!t.id&&$('ytm').checked;
 async function load(t,go){
+ if(elsewhere(t)){if(!go)return;away=t;
+  // Android refuse d'ouvrir une appli sans toucher récent (fin d'un morceau, écran éteint) : on le propose.
+  if(document.visibilityState==='visible'&&navigator.userActivation?.isActive!==false)return openMusic(t);
+  a.pause();say('À suivre dans YouTube Music : '+parts(t).title+'. Touche ici pour l’ouvrir…');$('toast').onclick=()=>{say('');openMusic(t)};return}
+ away=null;
  savePos();cur=t;held=false;say('');set('last',t.key);
  a.pause();if(player?.pauseVideo)player.pauseVideo();
  $('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;art(t,$('mart'));{const c=document.querySelector('.cover'),p=picOf(t);c.textContent='';if(p){const i=new Image();i.alt='';i.src=p;c.append(i)}}
@@ -206,19 +215,19 @@ async function load(t,go){
 function toggle(){
  if(!cur){const r=found();if(!r.length)return say('Ajoute d’abord un titre.');setQueue(r,'Titres likés');return load(r[0],true)}
  if(cur.id){if(!ytOk())return load(cur,true);playing()?player.pauseVideo():player.playVideo()}
- else a.paused?a.play().catch(()=>say('Ce fichier ne peut pas être lu.')):a.pause();
+ else if(away=null,a.paused)a.play().catch(()=>say('Ce fichier ne peut pas être lu.'));else a.pause();
 }
 const on=id=>$(id).getAttribute('aria-pressed')==='true';
 function step(d){
- const n=queue.length;if(!cur)return;
+ const n=queue.length,here=away||cur;if(!here)return;
  if(d>0&&upnext.length)return load(upnext.shift(),true);
  if(!n)return;
- const i=queue.findIndex(t=>t.key===cur.key);
+ const i=queue.findIndex(t=>t.key===here.key);
  if(on('shuf')&&d>0){
-  seen.push(cur.key);
-  let left=queue.filter(t=>t.key!==cur.key&&!seen.includes(t.key));
-  if(!left.length){if(!on('rep'))return;seen=[];left=queue.filter(t=>t.key!==cur.key)}
-  return load(left.length?left[Math.floor(Math.random()*left.length)]:cur,true);
+  seen.push(here.key);
+  let left=queue.filter(t=>t.key!==here.key&&!seen.includes(t.key));
+  if(!left.length){if(!on('rep'))return;seen=[];left=queue.filter(t=>t.key!==here.key)}
+  return load(left.length?left[Math.floor(Math.random()*left.length)]:here,true);
  }
  let k=i+d;if(on('rep'))k=(k+n)%n;
  if(queue[k])load(queue[k],true);
@@ -488,7 +497,7 @@ $('sclose').onclick=back;
 $('nmore').onclick=()=>cur&&sheet(cur);
 // Grand bouton : pause ou reprise s'il y a un titre en cours, sinon lecture de la liste.
 $('mix').onclick=$('mix2').onclick=()=>{
- if(cur&&queue.length)return toggle();
+ if(cur&&!away&&queue.length)return toggle();
  const r=found();if(!r.length)return;setQueue(r,'Titres likés');load(r[on('shuf')?Math.floor(Math.random()*r.length):0],true);
 };
 let picked=null;
@@ -508,7 +517,10 @@ function openMusic(t){
  location.href=/Android/.test(navigator.userAgent)?'intent://'+path+'#Intent;scheme=https;package=com.google.android.apps.youtube.music;S.browser_fallback_url='+encodeURIComponent(web)+';end':web;
 }
 $('smusic').onclick=async()=>{held=false;await back();openMusic(picked)};
-$('ytm').checked=get('ytm')==='1';$('ytm').onchange=e=>set('ytm',e.target.checked?'1':'0');
+$('ytm').checked=get('ytm')==='1';$('ytm').onchange=e=>{
+ set('ytm',e.target.checked?'1':'0');
+ if(e.target.checked&&cur?.id){held=false;if(player?.stopVideo)player.stopVideo();cur=null;mark();ui()}
+};
 function dropYt(t){yt=yt.filter(x=>x!==t);queue=queue.filter(x=>x!==t);upnext=upnext.filter(x=>x!==t);set('yt-tracks',JSON.stringify(yt));draw()}
 $('sdel').onclick=async()=>{await back();picked.file?remove(picked):dropYt(picked)};
 $('sunlike').onclick=async()=>{
@@ -535,4 +547,4 @@ $('linkf').onsubmit=async e=>{
  $('link').value='';draw();say('Ajouté à ta musique.');
 };
 draw();restore();auto();
-if(yt.length)getPlayer().catch(()=>{}); // prêt avant le premier toucher, pour démarrer tout de suite
+if(yt.length&&!$('ytm').checked)getPlayer().catch(()=>{}); // prêt avant le premier toucher, pour démarrer tout de suite
