@@ -522,6 +522,19 @@ const playing=()=>cur?.id?!!player?.getPlayerState&&player.getPlayerState()===1:
 const time=()=>cur?.id?(ytOk()?player.getCurrentTime():0):a.currentTime;
 const length=()=>cur?.id?(ytOk()?player.getDuration():0):(isFinite(a.duration)?a.duration:0);
 const seek=s=>{if(!cur)return;const v=Math.max(0,Math.min(length(),s));if(cur.id){if(ytOk())player.seekTo(v,true)}else if(length())a.currentTime=v};
+// État média Android : métadonnées complètes et commandes de l'écran verrouillé.
+function syncMediaSession(withMetadata=false){
+ if(!('mediaSession'in navigator)||!cur)return;
+ try{
+  if(withMetadata&&'MediaMetadata'in window){
+   const p=parts(cur),src=picOf(cur)||cur.thumb||(cur.id?'https://i.ytimg.com/vi/'+cur.id+'/hqdefault.jpg':'');
+   navigator.mediaSession.metadata=new MediaMetadata({title:p.title,artist:p.artist||' ',album:albumOf(cur)||' ',artwork:src?[{src,sizes:'512x512',type:'image/jpeg'}]:[]});
+  }
+  navigator.mediaSession.playbackState=playing()?'playing':'paused';
+  const d=length(),position=time(),rate=cur.id?(player?.getPlaybackRate?.()||1):(a.playbackRate||1);
+  if(d>0&&Number.isFinite(d)&&Number.isFinite(position))navigator.mediaSession.setPositionState({duration:d,playbackRate:rate,position:Math.max(0,Math.min(d,position))});
+ }catch(e){}
+}
 
 // ---------- lecture commune ----------
 let url=null,resume=false;
@@ -608,7 +621,7 @@ function swipe(el,down){
 swipe($('mini'));swipe($('stage'),true);
 addEventListener('scroll',()=>$('stick').classList.toggle('show',scrollY>170),{passive:true});
 $('np').onscroll=place;addEventListener('resize',place);{let w=innerWidth;addEventListener('resize',()=>{if(innerWidth!==w){w=innerWidth;if(layers.includes('recap')){drawRecap();mark()}}})}addEventListener('pagehide',savePos);
-if('mediaSession'in navigator)for(const [k,f] of Object.entries({play:toggle,pause:toggle,previoustrack:()=>step(-1),nexttrack:skip,seekbackward:()=>seek(time()-10),seekforward:()=>seek(time()+10)}))try{navigator.mediaSession.setActionHandler(k,f)}catch(e){}
+if('mediaSession'in navigator)for(const [k,f] of Object.entries({play:toggle,pause:toggle,previoustrack:()=>step(-1),nexttrack:skip,seekbackward:()=>seek(time()-10),seekforward:()=>seek(time()+10),seekto:d=>seek(d.seekTime)}))try{navigator.mediaSession.setActionHandler(k,f)}catch(e){}
 
 // ---------- fichiers du téléphone ----------
 const store=m=>db.transaction('t',m).objectStore('t');
