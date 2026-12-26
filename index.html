@@ -100,23 +100,43 @@ body.dock main{padding-bottom:320px}
 li .t{min-width:0}
 .np #now.title{margin-bottom:0}
 #by{color:var(--soft);margin-bottom:10px}
+.head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.head h1{margin:0}
+#gear{color:var(--soft)}
+#settings{background:var(--card);border-radius:14px;padding:4px 14px 8px;margin-bottom:14px;color:var(--soft);font-size:14px}
+#q{width:100%;font:inherit;color:var(--ink);background:var(--high);border:0;border-radius:10px;min-height:46px;padding:0 14px;margin-bottom:12px}
+.top{align-items:center;flex-wrap:nowrap}
+.top .add{padding:0 18px}
+#sort{margin-left:auto;font-size:13px;padding:0 10px}
+#mix{width:52px;height:52px;flex:none;background:var(--rose);color:#2a0f1a}
+#count{margin:0 0 4px}
+li{content-visibility:auto;contain-intrinsic-size:auto 68px}
+li .x{flex:none;font-size:20px}
+#sheet{position:fixed;inset:0;z-index:8;background:#0009;display:flex;align-items:flex-end}
+#sheet>div{width:100%;background:var(--card);border-radius:18px 18px 0 0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
+#sheet button{text-align:left;border-radius:8px}
+#stitle{font-weight:700;margin:4px 0 8px}
 </style></head><body><main>
-<h1>Ma musique</h1>
-<div class="top">
- <label class="add">+ Fichiers<input type="file" id="files" accept="audio/*" multiple></label>
-</div>
-<p id="msg" role="status" class="small"></p>
-<ul id="list"></ul>
-<details><summary>Réglages</summary>
+<div class="head"><h1>Ma musique</h1><button id="gear" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10v2H4zm12-2h2v2h2v2h-2v2h-2zM4 16h4v2H4zm6-2h2v2h8v2h-8v2h-2z"/></svg></button></div>
+<div id="settings" hidden>
 <p>YouTube</p>
 <button id="sync" class="second wide">Actualiser mes titres aimés</button>
 <p>Ajouter un titre par son lien YouTube</p>
 <form class="field" id="linkf"><input type="url" id="link" aria-label="Lien YouTube"><button class="main">Ajouter</button></form>
 <p>ID client OAuth Google</p>
 <div class="field"><input type="text" id="cid" aria-label="ID client OAuth" autocomplete="off"></div>
-<p>Version 14</p></details>
+<p>Version 15</p></div>
+<input type="search" id="q" placeholder="Rechercher un titre ou un auteur" aria-label="Rechercher">
+<div class="top">
+ <label class="add">+ Fichiers<input type="file" id="files" accept="audio/*" multiple></label>
+ <select id="sort" aria-label="Trier"><option value="recent">Récents</option><option value="title">Titre A-Z</option><option value="artist">Auteur A-Z</option></select>
+ <button id="mix" aria-label="Lecture aléatoire"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
+</div>
+<p id="count" class="small"></p>
+<p id="msg" role="status" class="small"></p>
+<ul id="list"></ul>
+
 </main>
-<div id="mini" class="mini" hidden><button id="open" class="open" aria-label="Ouvrir le morceau en cours"><span id="mart" class="art"></span><span id="mt" class="mt"></span></button><button id="mplay" aria-label="Lecture ou pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><div id="bar" class="bar"></div></div>
+<div id="mini" class="mini" hidden><button id="open" class="open" aria-label="Ouvrir le morceau en cours"><span id="mart" class="art"></span><span class="lbl"><span id="mt" class="n mt"></span><span id="ms" class="s"></span></span></button><button id="mplay" aria-label="Lecture ou pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><div id="bar" class="bar"></div></div>
 <div id="np" class="np" hidden><div>
 <button id="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.400 8.600 12 13.200l4.600-4.600L18 10l-6 6-6-6z"/></svg></button>
 <div class="cover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div>
@@ -138,6 +158,8 @@ li .t{min-width:0}
 <div class="acts" id="ytacts" hidden><button id="like" aria-pressed="false">♡ J’aime</button><button id="share">Partager</button></div>
 <p id="msg2" role="status" class="small"></p>
 </div></div>
+<div id="sheet" hidden><div role="dialog" aria-label="Options du titre"><p id="stitle"></p>
+<button id="snext">Lire ensuite</button><button id="sshare">Partager</button><button id="sunlike">Retirer des J’aime</button><button id="sdel">Retirer du lecteur</button><button id="scancel">Annuler</button></div></div>
 <div id="video"><div id="yt"></div></div>
 <audio id="a" preload="metadata"></audio>
 <script src="app.js"></script>
