@@ -84,7 +84,7 @@ async function load(t,go){
  if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:t.name});
  showLike(false);
  if(t.id){
-  a.removeAttribute('src');a.load();ui();draw();
+  a.removeAttribute('src');a.load();if(go)openNp();ui();draw();
   try{const p=await getPlayer();if(cur!==t)return;go?p.loadVideoById(t.id):p.cueVideoById(t.id);rating()}catch(e){}
  }else{
   if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(t.file);a.src=url;a.playbackRate=+$('rate').value;
@@ -94,7 +94,7 @@ async function load(t,go){
 }
 function toggle(){
  if(!cur){const r=found();if(!r.length)return say('Ajoute d’abord un titre.');queue=r;return load(r[0],true)}
- if(cur.id){if(!ytOk())return load(cur,true);playing()?player.pauseVideo():player.playVideo()}
+ if(cur.id){if(!ytOk())return load(cur,true);if(playing())player.pauseVideo();else{openNp();player.playVideo();ui()}}
  else a.paused?a.play().catch(()=>say('Ce fichier ne peut pas être lu.')):a.pause();
 }
 const on=id=>$(id).getAttribute('aria-pressed')==='true';
@@ -117,7 +117,7 @@ function ended(){if(cur?.file)set('pos:'+cur.key,0);step(1)}
 // ---------- affichage ----------
 function place(){
  const v=$('video'),open=!$('np').hidden,show=!!cur?.id;
- v.classList.toggle('show',show&&$('sheet').hidden);document.body.classList.toggle('dock',show);
+ v.classList.toggle('show',show&&open&&$('sheet').hidden);
  $('slot').hidden=!show;document.querySelector('.cover').classList.toggle('gone',show);
  if(show&&open){const r=$('slot').getBoundingClientRect();Object.assign(v.style,{top:r.top+'px',left:r.left+'px',width:r.width+'px',height:r.height+'px',right:'auto',bottom:'auto',margin:'0'})}
  else v.removeAttribute('style');
@@ -144,9 +144,10 @@ $('seek').oninput=e=>{seek(e.target.value/1000*length());e.target.style.setPrope
 $('rate').value=get('rate')||'1';
 $('rate').onchange=e=>{set('rate',e.target.value);a.playbackRate=+e.target.value;player?.setPlaybackRate?.(+e.target.value)};
 for(const id of ['shuf','rep']){$(id).setAttribute('aria-pressed',get(id)==='1');$(id).onclick=()=>{const v=!on(id);$(id).setAttribute('aria-pressed',v);set(id,v?'1':'0')}}
-$('open').onclick=()=>{$('np').hidden=false;history.pushState(1,'');ui()};
+function openNp(){if($('np').hidden){$('np').hidden=false;history.pushState(1,'')}}
+$('open').onclick=()=>{openNp();ui()};
 $('close').onclick=()=>history.back();
-addEventListener('popstate',()=>{$('np').hidden=true;ui()});
+addEventListener('popstate',()=>{$('np').hidden=true;if(cur?.id&&player?.pauseVideo)player.pauseVideo();ui()});
 $('np').onscroll=place;addEventListener('resize',place);addEventListener('pagehide',savePos);
 if('mediaSession'in navigator)for(const [k,f] of Object.entries({play:toggle,pause:toggle,previoustrack:()=>step(-1),nexttrack:()=>step(1),seekbackward:()=>seek(time()-10),seekforward:()=>seek(time()+10)}))try{navigator.mediaSession.setActionHandler(k,f)}catch(e){}
 
