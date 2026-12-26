@@ -293,7 +293,7 @@ function ended(){if(cur?.file)set('pos:'+cur.key,0);step(1)}
 function place(){
  const v=$('video'),yt=!!cur?.id,open=!$('np').hidden,seen=yt&&!covered();
  v.classList.toggle('show',seen);$('mini').classList.toggle('vid',yt);document.body.classList.toggle('vid',yt);
- $('slot').hidden=!yt;document.querySelector('.cover').classList.toggle('gone',yt);
+ $('slot').hidden=!yt;$('slot').classList.toggle('sq',yt&&!!albumOf(cur));document.querySelector('.cover').classList.toggle('gone',yt);
  if(!seen)return;
  const r=$(open?'slot':'mslot').getBoundingClientRect();
  Object.assign(v.style,{top:r.top+'px',left:r.left+'px',width:r.width+'px',height:r.height+'px',right:'auto',bottom:'auto',margin:'0'});
