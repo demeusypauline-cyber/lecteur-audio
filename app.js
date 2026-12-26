@@ -423,14 +423,19 @@ async function sync(quiet){
  if(syncing)return;syncing=true;
  const tell=t=>{if(!quiet)say(t)};
  try{tell('Récupération de tes titres likés…');
-  // Google propose trois listes des J’aime, pas forcément complètes : on les réunit.
-  const likes=script_()?'':(await api('channels',{part:'contentDetails',mine:true})).items?.[0]?.contentDetails.relatedPlaylists.likes;
+  // La liste de YouTube Music (LM) suffit, sans les vidéos qui ne sont pas de la musique.
+  // Les deux autres ne servent que si Google la refuse et qu'on ne l'a encore jamais reçue.
+  const music=await likesOf('ytm','playlistItems',{part:'snippet',playlistId:'LM'}).catch(e=>({error:e.message})),only=!music.error&&music.ok.length>0;
+  if(!script_()&&!token)throw new Error('session');
+  if(!only&&get('yt-src')==='ytm')throw new Error('liste YouTube Music non reçue'+(music.error?' ('+music.error+')':'')+', rien n’a changé');
+  const likes=only?'':script_()?'':(await api('channels',{part:'contentDetails',mine:true})).items?.[0]?.contentDetails.relatedPlaylists.likes;
   const sources=[
-   ['YouTube Music','ytm','playlistItems',{part:'snippet',playlistId:'LM'}],
+   ['YouTube Music'],
    ['Vidéos aimées','videos','playlistItems',{part:'snippet',playlistId:likes||'LL'}],
    ['Mes notes « J’aime »','notes','videos',{part:'snippet',myRating:'like'}],
   ];
-  const got=await Promise.all(sources.map(([,s,path,params])=>likesOf(s,path,params).catch(e=>({error:e.message}))));
+  if(only)sources.length=1;
+  const got=await Promise.all(sources.map(([,s,path,params])=>!s?music:likesOf(s,path,params).catch(e=>({error:e.message}))));
   if(!script_()&&!token)throw new Error('session');
   if(got.every(r=>r.error))throw new Error(got[0].error);
   const found=new Map(),gone=new Set(),report=[];
@@ -447,7 +452,7 @@ async function sync(quiet){
   const missing=[...found.values()].filter(t=>t.dur===undefined).map(t=>t.id);
   if(missing.length){tell('Lecture des durées…');const d=await durations(missing);for(const id of missing)found.get(id).dur=seconds(d[id])}
   // Liste nettement plus courte lors d'une actualisation automatique : réponse sans doute incomplète, on ne retire rien.
-  const partial=quiet&&n<.9*yt.filter(t=>!t.link).length;
+  const partial=quiet&&n<(only&&music.n>=music.total?.5:.9)*yt.filter(t=>!t.link).length;
   for(const t of yt)if((t.link||partial)&&!found.has(t.id))found.set(t.id,t);
   const fresh=[];
   for(const [id,c] of touched){
@@ -456,6 +461,7 @@ async function sync(quiet){
   }
   const next=[...fresh,...found.values()],sig=l=>l.map(t=>[t.id,t.name,t.artist,t.album,t.dur,!!t.link].join()).join('|'),same=sig(next)===sig(yt);
   if(!same){yt=next;set('yt-tracks',JSON.stringify(yt));draw()}
+  if(only)set('yt-src','ytm');
   set('yt-at',Date.now());set('yt-report',report.join('\n'));$('report').textContent=report.join('\n');
   tell(n+' titres likés récupérés');
  }catch(e){
