@@ -45,12 +45,11 @@ const found=()=>{const q=plain($('q').value.trim());return q?all().filter(t=>pla
 let upnext=[],atKey='',mixed=[],mixAt=-1,mixFor=null;
 // Un titre au hasard : sa chance est proportionnelle à sa note (200 sort deux fois plus que 100).
 function pick(rows){let x=Math.random()*rows.reduce((n,t)=>n+noteOf(t),0);for(const t of rows)if((x-=noteOf(t))<0)return t;return rows.at(-1)}
-// La suite ne finit jamais : chaque titre est retiré au sort parmi toute la liste et peut donc revenir,
-// mais pas dans les 20 qui suivent (ou le quart de la liste si elle est courte).
+// La suite ne finit jamais : chaque titre est tiré parmi toute la liste, sans écart imposé, pour que seule la note compte.
 function fill(){
- const n=queue.length,gap=n<2?0:Math.min(20,Math.ceil(n/4));if(!n||n<2&&!on('rep'))return;
+ if(!queue.length||queue.length<2&&!on('rep'))return;
  if(mixAt>300){mixed=mixed.slice(mixAt-200);mixAt=200}
- while(mixed.length<mixAt+51){const near=new Set(gap?mixed.slice(-gap).map(t=>t.key):[]);mixed.push(pick(queue.filter(t=>!near.has(t.key))))}
+ while(mixed.length<mixAt+51)mixed.push(pick(queue));
 }
 // Une note vient de changer : les 10 prochains titres restent, la suite est retirée au sort.
 function remix(){
@@ -235,7 +234,7 @@ const noteText=t=>'Note '+noteOf(t).toLocaleString('fr',{maximumFractionDigits:n
 // « Suivant » demandé par Pauline (bouton, glissement, casque) ; la fin normale d'un titre ne passe pas par ici.
 function skip(){
  const t=cur,n=realLength(),early=!won&&heard>0&&n&&heardPart()<.3&&time()/n<.3;
- step(1);if(early&&cur!==t)score(t,-1);
+ if(step(1)&&early)score(t,-1);
 }
 function listen(){
  const now=Date.now(),wall=(now-tickAt)/1000,isOn=!!cur&&playing()&&!inAd();tickAt=now;
@@ -347,10 +346,10 @@ function toggle(){
 const on=id=>$(id).getAttribute('aria-pressed')==='true';
 function step(d){
  if(!cur)return;
- if(d>0&&upnext.length)return playNext(0);
+ if(d>0&&upnext.length){playNext(0);return true}
  const o=order(),n=o.length,i=here(o);if(!n)return;
  let k=d<0&&cur.key!==atKey&&i>=0?i:i+d;if(on('rep')&&!on('shuf'))k=(k+n)%n;
- if(o[k]){if(on('shuf'))mixAt=k;load(o[k],true)}
+ if(o[k]){if(on('shuf'))mixAt=k;load(o[k],true);return true}
 }
 function ended(){if(cur?.file)set('pos:'+cur.key,0);step(1)}
 
@@ -561,6 +560,22 @@ async function sync(quiet){
 // À l'ouverture et au retour dans l'appli, au plus toutes les 5 minutes.
 const auto=()=>{if(linked()&&navigator.onLine&&document.visibilityState==='visible'&&Date.now()-(+get('yt-at')||0)>3e5)sync(true)};
 document.addEventListener('visibilitychange',auto);
+// Tirer la page vers le bas actualise les titres sans recharger la page : la musique continue.
+{let x=0,y=null,far=false;const top=()=>!layers.length&&scrollY<=0;
+ document.addEventListener('touchstart',e=>{y=top()&&e.touches.length===1?e.touches[0].clientY:null;x=e.touches[0].clientX;far=false},{passive:true});
+ document.addEventListener('touchmove',e=>{
+  if(y===null)return;const dy=e.touches[0].clientY-y,dx=Math.abs(e.touches[0].clientX-x);
+  if(!top()||dy<-10||dx>60&&dx>dy){if(far)say('');y=null;return}
+  const now=dy>110;if(now!==far){far=now;say(far?'Relâche pour actualiser…':'')}
+ },{passive:true});
+ document.addEventListener('touchend',()=>{
+  if(y===null||!far)return;y=null;
+  if(!navigator.onLine)return say('Pas de connexion internet.');
+  if(syncing)return say('Actualisation déjà en cours.');
+  linked()?sync():say('Session Google terminée : touche « Actualiser mes titres likés » dans les paramètres.');
+ },{passive:true});
+ document.addEventListener('touchcancel',()=>{if(y!==null&&far)say('');y=null},{passive:true});
+}
 const showLinked=()=>{const y=!!script_();$('oldkey').hidden=y;$('gsoff').hidden=!y;$('gsf').hidden=y;$('gsok').hidden=!y};
 $('gsf').onsubmit=e=>{
  e.preventDefault();const u=$('gsurl').value.trim(),c=$('gscode').value.trim();
