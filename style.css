@@ -110,8 +110,9 @@ body.vid .page{padding-bottom:calc(224px + var(--nav) + var(--safe))}
 .tiles div{padding:14px 12px;border-radius:12px;background:var(--card)}
 .tiles strong{display:block;font-size:26px;font-weight:800}.tiles span{font-size:12px;color:var(--soft)}
 .rtop{display:flex;align-items:center;justify-content:space-between;margin-top:16px}.rtop h2{margin:12px 0}
+.lbar{display:flex;align-items:center;justify-content:space-between;gap:16px}#lplay{margin:8px 0}
 .rank{counter-reset:r}.rank li{counter-increment:r}
-.rank li::before{content:counter(r);width:28px;flex:none;font-size:18px;font-weight:800;color:var(--rose)}
+.rank li::before{content:counter(r);min-width:28px;padding-right:8px;flex:none;font-size:18px;font-weight:800;color:var(--rose)}
 #recap .hint{margin:0 0 8px;color:var(--soft);font-size:13px}
 
 /* ---- écran du morceau ---- */

@@ -129,7 +129,9 @@ const face=g=>g.list.find(t=>t.thumb||t.tag?.pic)||g.list[0];
 let libKind=get('lib')||'artist',libSort=get('lsort')||'recent';
 const pageKey={artist:'',album:''};
 function drawLib(){
- $('cart').setAttribute('aria-pressed',libKind==='artist');$('calb').setAttribute('aria-pressed',libKind==='album');
+ $('cart').setAttribute('aria-pressed',libKind==='artist');$('calb').setAttribute('aria-pressed',libKind==='album');$('crank').setAttribute('aria-pressed',libKind==='rank');
+ $('lsort').hidden=libKind==='rank';$('lplay').hidden=libKind!=='rank';$('llist').classList.toggle('rank',libKind==='rank');
+ if(libKind==='rank')return drawRank();
  const q=plain($('lq').value.trim()),every=groups(libKind),l=every.filter(g=>!q||plain(g.name+' '+g.artist).includes(q));
  if(libSort==='title')l.sort((x,y)=>cmp(x.name,y.name));
  if(libSort==='count')l.sort((x,y)=>y.list.length-x.list.length);
@@ -143,6 +145,17 @@ function drawLib(){
  $('lempty').hidden=l.length>0;$('lsync').hidden=!old||!!q;
  $('lempty').children[0].textContent=q?'Aucun résultat':old?'Pas encore d’albums':libKind==='album'?'Aucun album':'Aucun artiste';
  $('lempty').children[1].textContent=q?'Vérifie l’orthographe.':old?'Actualise tes titres likés une fois pour récupérer leurs albums.':'Ils apparaîtront avec tes titres.';
+}
+function drawRank(){
+ const q=plain($('lq').value.trim()),plays_=k=>Object.values(plays).reduce((x,M)=>x+(M.t[k]?.[0]||0),0);
+ const l=files.concat(yt).filter(t=>t.key in points).map(t=>[t,points[t.key],plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
+ const order=l.map(x=>x[0]),shown=l.map((x,i)=>[...x,i+1]).filter(([t])=>!q||plain(parts(t).title+' '+parts(t).artist).includes(q));
+ $('lcount').textContent=many(l.length,'titre')+' noté'+(l.length>1?'s':'')+' • +1 si tu écoutes 80 %, −1 si tu passes avant 30 %';
+ $('llist').replaceChildren(...shown.map(([t,n,,place])=>{const li=row(t,order,'Classement');li.style.counterSet='r '+place;li.querySelector('.s').textContent=[parts(t).artist,pts(n)].filter(Boolean).join(' • ');return li}));
+ $('lplay').hidden=!l.length;$('lplay').onclick=()=>start(order,'Classement');
+ $('lempty').hidden=shown.length>0;$('lsync').hidden=true;
+ $('lempty').children[0].textContent=q?'Aucun résultat':'Pas encore de classement';
+ $('lempty').children[1].textContent=q?'Vérifie l’orthographe.':'Il se remplit tout seul quand tu écoutes ou passes des titres.';
 }
 function drawPage(kind){
  const p=$(kind),g=groups(kind).find(g=>g.key===pageKey[kind])||{list:[],name:p.querySelector('h1').textContent,artist:''},say_=p.querySelector('.hint'),by=p.querySelector('.byart'),cards=p.querySelector('section');
@@ -172,11 +185,25 @@ const start=(rows,from)=>{const t=rows[on('shuf')?Math.floor(Math.random()*rows.
 const plays=json('plays',{}),playNames=json('plays-noms',{});
 let heard=0,counted=false,tickAt=0,wasOn=false,dirty=false,span=get('span')||'month';
 const two=n=>String(n).padStart(2,'0'),monthOf=d=>d.getFullYear()+'-'+two(d.getMonth()+1),dayOf=d=>monthOf(d)+'-'+two(d.getDate());
+// Points : +1 quand 80 % du titre a été écouté, −1 quand on le passe avant 30 %. Un seul point par lecture.
+const points=json('points',{});let won=false;
+const heardPart=()=>{const n=length()||cur?.dur||0;return n?heard*(+$('rate').value||1)/n:0};
+function score(t,d){
+ const p=parts(t);points[t.key]=(points[t.key]||0)+d;playNames[t.key]=[p.title,p.artist,albumOf(t),t.id||''];
+ set('points',JSON.stringify(points));dirty=true;if(layers.includes('lib')&&libKind==='rank'){drawLib();mark()}
+}
+const pts=n=>(n>0?'+':n<0?'−':'')+Math.abs(n)+' point'+(Math.abs(n)>1?'s':'');
+// « Suivant » demandé par Pauline (bouton, glissement, casque) ; la fin normale d'un titre ne passe pas par ici.
+function skip(){
+ const t=cur,n=length()||t?.dur||0,early=!won&&heard>0&&n&&heardPart()<.3&&time()/n<.3;
+ step(1);if(early&&cur!==t)score(t,-1);
+}
 function listen(){
  const now=Date.now(),dt=(now-tickAt)/1000,isOn=!!cur&&playing();tickAt=now;
  if(isOn&&wasOn&&dt>0&&dt<90){ // au-delà, l'appareil dormait
   const d=new Date(),M=plays[monthOf(d)]||={t:{},h:Array(24).fill(0),d:{}},x=M.t[cur.key]||=[0,0],p=parts(cur);
   x[1]+=dt;M.h[d.getHours()]+=dt;M.d[dayOf(d)]=(M.d[dayOf(d)]||0)+dt;heard+=dt;dirty=true;
+  if(!won&&heardPart()>=.8){won=true;score(cur,1)}
   if(!counted&&heard>=Math.min(30,(length()||60)/2)){counted=true;x[0]++;playNames[cur.key]=[p.title,p.artist,albumOf(cur),cur.id||'']}
  }
  if(wasOn&&!isOn)saveplays();wasOn=isOn;
@@ -252,7 +279,7 @@ const seek=s=>{if(!cur)return;const v=Math.max(0,Math.min(length(),s));if(cur.id
 let url=null,resume=false;
 function savePos(){if(cur?.file&&a.currentTime>0)set('pos:'+cur.key,a.ended?0:a.currentTime)}
 async function load(t,go){
- heard=0;counted=false;
+ heard=0;counted=won=false;
  savePos();cur=t;say('');set('last',t.key);
  a.pause();if(player?.pauseVideo)player.pauseVideo();
  $('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;art(t,$('mart'));{const c=document.querySelector('.cover'),p=picOf(t);c.textContent='';if(p){const i=new Image();i.alt='';i.src=p;c.append(i)}}
@@ -315,7 +342,7 @@ a.onloadedmetadata=()=>{const p=+get('pos:'+cur.key);if(resume&&p<a.duration-2)a
 a.onplay=ui;a.onpause=()=>{savePos();ui()};a.onended=ended;
 a.onerror=()=>{if(cur?.file&&a.getAttribute('src'))say('Ce fichier ne peut pas être lu.')};
 $('play').onclick=$('mplay').onclick=toggle;
-$('prev').onclick=()=>step(-1);$('next').onclick=$('mnext').onclick=()=>step(1);
+$('prev').onclick=()=>step(-1);$('next').onclick=$('mnext').onclick=skip;
 $('seek').oninput=e=>{seek(e.target.value/1000*length());e.target.style.setProperty('--p',e.target.value/10+'%')};
 $('rate').value=get('rate')||'1';
 $('rate').onchange=e=>{set('rate',e.target.value);a.playbackRate=+e.target.value;player?.setPlaybackRate?.(+e.target.value)};
@@ -330,14 +357,14 @@ function swipe(el,down){
  el.addEventListener('touchstart',e=>{x=e.touches[0].clientX;y=e.touches[0].clientY},{passive:true});
  el.addEventListener('touchend',e=>{
   const dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y;
-  if(Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(dy))step(dx<0?1:-1);
+  if(Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(dy))dx<0?skip():step(-1);
   else if(down&&dy>90&&dy>2*Math.abs(dx)&&$('np').scrollTop<=0)back();
  },{passive:true});
 }
 swipe($('mini'));swipe($('stage'),true);
 addEventListener('scroll',()=>$('stick').classList.toggle('show',scrollY>170),{passive:true});
 $('np').onscroll=place;addEventListener('resize',place);addEventListener('pagehide',savePos);
-if('mediaSession'in navigator)for(const [k,f] of Object.entries({play:toggle,pause:toggle,previoustrack:()=>step(-1),nexttrack:()=>step(1),seekbackward:()=>seek(time()-10),seekforward:()=>seek(time()+10)}))try{navigator.mediaSession.setActionHandler(k,f)}catch(e){}
+if('mediaSession'in navigator)for(const [k,f] of Object.entries({play:toggle,pause:toggle,previoustrack:()=>step(-1),nexttrack:skip,seekbackward:()=>seek(time()-10),seekforward:()=>seek(time()+10)}))try{navigator.mediaSession.setActionHandler(k,f)}catch(e){}
 
 // ---------- fichiers du téléphone ----------
 const store=m=>db.transaction('t',m).objectStore('t');
@@ -551,8 +578,8 @@ for(const b of $('sortsheet').querySelectorAll('button'))b.onclick=()=>{
  sorting==='lib'?drawPages():draw();back()};
 $('sortb').onclick=()=>{sorting='likes';showSort();show('sortsheet')};
 $('lsort').onclick=()=>{sorting='lib';showSort();show('sortsheet')};
-$('lq').oninput=()=>drawLib();
-for(const [id,k] of [['cart','artist'],['calb','album']])$(id).onclick=()=>{libKind=k;set('lib',k);drawLib();$('lib').scrollTop=0};
+$('lq').oninput=()=>{drawLib();mark()};
+for(const [id,k] of [['cart','artist'],['calb','album'],['crank','rank']])$(id).onclick=()=>{libKind=k;set('lib',k);drawLib();mark();$('lib').scrollTop=0};
 $('lsync').onclick=()=>$('sync').click();
 $('tlikes').onclick=async()=>{if(!layers.length)scrollTo({top:0,behavior:'smooth'});while(layers.length)await back()};
 for(const [id,k] of [['tlib','lib'],['trecap','recap']])$(id).onclick=async()=>{
@@ -573,7 +600,7 @@ $('mix').onclick=$('mix2').onclick=()=>{
 };
 let picked=null;
 function sheet(t){
- picked=t;$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t);art(t,$('sart'));
+ picked=t;$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t)+(t.key in points?' • '+pts(points[t.key]):'');art(t,$('sart'));
  $('sshare').hidden=$('smusic').hidden=!t.id;$('sartist').hidden=!artistKey(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
  show('sheet');
 }
