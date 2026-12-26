@@ -70,6 +70,8 @@ h1{font-size:26px;font-weight:800;letter-spacing:-.02em;margin:32px 0 2px}
 .vid #mslot{display:block;position:absolute;left:8px;bottom:0;width:56px;height:56px}
 .vid #rail{left:64px;right:8px}
 .vid #mart,.vid #mlike{display:none}.vid #mnext{display:inline-flex}
+/* En mode YouTube réduit, afficher la pochette dans la barre ; la vidéo reste dans le lecteur agrandi. */
+#mini.vid{overflow:hidden;padding-left:64px;padding-right:6px}.vid #mslot{display:none}.vid #mart{display:block;position:absolute;left:8px;bottom:0;width:56px;height:56px;z-index:4;pointer-events:none}
 #video{box-shadow:0 4px 24px #000a}
 .like.toggle::after{display:none}
 .like .h2,.like[aria-pressed=true] .h1{display:none}.like[aria-pressed=true] .h2{display:block}
