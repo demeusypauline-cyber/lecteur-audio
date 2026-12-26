@@ -54,7 +54,7 @@ $('linkf').onsubmit=async e=>{
 };
 async function api(path,params){
  const r=await fetch('https://www.googleapis.com/youtube/v3/'+path+'?'+new URLSearchParams({maxResults:50,...params}),{headers:{Authorization:'Bearer '+token}});
- if(!r.ok)throw new Error(r.status);
+ if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(r.status+' '+(j.error?.errors?.[0]?.reason||'')+' : '+(j.error?.message||''))}
  return r.json();
 }
 async function all(path,params,max){
@@ -76,8 +76,8 @@ async function library(){
   const rows=(likes?[{id:likes,snippet:{title:'Vidéos aimées'}}]:[]).concat(mine);
   $('pl').replaceChildren(...rows.map(x=>{const li=document.createElement('li'),b=document.createElement('button');
    b.className='t';const src=x.snippet.thumbnails?.default?.url;let pic;if(src){pic=new Image();pic.src=src;pic.alt='';pic.className='art'}else pic=art(x.snippet.title);b.append(pic,x.snippet.title);b.onclick=()=>play(x.id);li.append(b);return li}));
-  note(rows.length?'':'Aucune playlist sur ce compte.');
- }catch(e){note('Google a refusé la demande ('+e.message+').')}
+  note(rows.length?rows.length+' playlist(s)':'Aucune playlist sur cette chaîne.');
+ }catch(e){note('Google a refusé : '+e.message.replace(/<[^>]*>/g,''))}
 }
 $('cid').value=get('cid')||'';$('cid').onchange=e=>set('cid',e.target.value.trim());
 // Préchargé pour que la fenêtre Google s'ouvre directement au toucher.
@@ -88,7 +88,7 @@ $('login').onclick=()=>{
  if(!id)return note('Il manque la clé Google (voir « Réglage Google » en bas).');
  if(!window.google){loadGis();return note('Connexion à Google… touche à nouveau le bouton.')}
  google.accounts.oauth2.initTokenClient({client_id:id,scope:'https://www.googleapis.com/auth/youtube.force-ssl',
-  callback:r=>{if(r.access_token){token=r.access_token;library();rating()}else note('Connexion annulée.')},
-  error_callback:()=>note('Connexion annulée.')}).requestAccessToken();
+  callback:r=>{if(r.access_token){token=r.access_token;library();rating()}else note('Connexion refusée : '+(r.error||'inconnue'))},
+  error_callback:e=>note('Fenêtre Google : '+(e?.type||'erreur'))}).requestAccessToken();
 };
 })();
