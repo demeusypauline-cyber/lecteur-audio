@@ -149,6 +149,15 @@ label.icon input{position:absolute;opacity:0;width:1px;height:1px}
 .shead .lbl{flex:1}.shead .n{font-weight:700}
 #sheet button{display:flex;align-items:center;gap:16px}
 #sheet button svg{width:22px;height:22px;color:var(--soft)}
+/* titre YouTube réduit : la vidéo (200 x 200, minimum exigé) tient lieu de pochette */
+#mslot{display:none}
+.mini.vid{display:grid;grid-template-columns:200px 1fr 1fr;grid-template-rows:1fr auto;gap:0 8px;padding:8px}
+.mini.vid #mslot{display:block;width:200px;height:200px;grid-row:1/3}
+.mini.vid #open{grid-column:2/4;align-items:flex-start;padding-top:6px}
+.mini.vid #mart{display:none}
+.mini.vid .mt{white-space:normal;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
+.mini.vid #mplay,.mini.vid #mnext{justify-self:center}
+body.vid main{padding-bottom:240px}
 </style></head><body><main>
 <div class="head"><div><h1>Ma musique</h1><p id="count" class="small"></p></div>
 <label class="icon" aria-label="Ajouter des fichiers"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></svg><input type="file" id="files" accept="audio/*" multiple></label>
@@ -171,8 +180,8 @@ label.icon input{position:absolute;opacity:0;width:1px;height:1px}
 <form class="field" id="linkf"><input type="url" id="link" aria-label="Lien YouTube"><button class="main">Ajouter</button></form>
 <h2>Clé Google (ID client)</h2>
 <div class="field"><input type="text" id="cid" aria-label="ID client OAuth" autocomplete="off"></div>
-<p>Version 23</p></div></div>
-<div id="mini" class="mini" hidden><button id="open" class="open" aria-label="Ouvrir le morceau en cours"><span id="mart" class="art"></span><span class="lbl"><span id="mt" class="n mt"></span><span id="ms" class="s"></span></span></button><button id="mplay" aria-label="Lecture ou pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><div id="bar" class="bar"></div></div>
+<p>Version 24</p></div></div>
+<div id="mini" class="mini" hidden><div id="mslot"></div><button id="open" class="open" aria-label="Ouvrir le morceau en cours"><span id="mart" class="art"></span><span class="lbl"><span id="mt" class="n mt"></span><span id="ms" class="s"></span></span></button><button id="mplay" aria-label="Lecture ou pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><button id="mnext" aria-label="Piste suivante"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18l8.500-6L6 6v12zM16 6v12h2V6z"/></svg></button><div id="bar" class="bar"></div></div>
 <div id="np" class="np" hidden><div>
 <div class="topbar"><button id="close" class="icon" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.400 8.600 12 13.200l4.600-4.600L18 10l-6 6-6-6z"/></svg></button><span>Ma musique</span><button id="nmore" class="icon" aria-label="Options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm0 6a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm0 6a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg></button></div>
 <div class="cover"></div>
