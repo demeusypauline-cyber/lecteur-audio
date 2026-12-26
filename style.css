@@ -19,7 +19,7 @@ svg{width:24px;height:24px;fill:currentColor;flex:none;display:block}
 
 /* ---- Titres likés ---- */
 main{max-width:560px;margin:auto;padding:16px 16px 96px;background:linear-gradient(#8a3a5b,#4a2434 150px,var(--bg) 300px) no-repeat;min-height:100vh}
-body.vid main{padding-bottom:250px}
+body.vid main{padding-bottom:224px}
 .find{display:flex;gap:8px}
 .find label{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:40px;padding:0 10px;border-radius:4px;background:#ffffff24}
 .find svg{width:18px;height:18px}
@@ -62,13 +62,13 @@ h1{font-size:26px;font-weight:800;letter-spacing:-.02em;margin:32px 0 2px}
 #rail{position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:2px;background:#ffffff40}
 #bar{height:2px;width:0;border-radius:2px;background:#fff}
 #mslot,#mnext{display:none}
-/* titre YouTube : la vidéo (200 x 200, minimum exigé par YouTube) tient lieu de pochette */
-#mini.vid{height:auto;display:grid;grid-template-columns:200px 1fr 1fr 1fr;grid-template-rows:1fr auto;gap:0 4px;padding:8px 8px 10px}
-.vid #mslot{display:block;width:200px;height:200px;grid-row:1/3}
-.vid #open{grid-column:2/5;height:auto;align-items:flex-start;padding:6px 0 0 8px}
-.vid #mart{display:none}.vid #mnext{display:inline-flex}
-.vid #mini .n,#mini.vid .n{white-space:normal;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
-#mini.vid .icon{justify-self:center}
+/* titre YouTube : barre fine ; la vidéo (200 x 200, minimum exigé par YouTube) dépasse au-dessus, à droite,
+   pour laisser les titres de la liste lisibles */
+#mini.vid{overflow:visible;padding-right:204px}
+.vid #mslot{display:block;position:absolute;right:0;bottom:0;width:200px;height:200px}
+.vid #rail{right:208px}
+.vid #mart,.vid #mlike{display:none}.vid #mnext{display:inline-flex}
+#video{box-shadow:0 4px 24px #000a}
 .like.toggle::after{display:none}
 .like .h2,.like[aria-pressed=true] .h1{display:none}.like[aria-pressed=true] .h2{display:block}
 
@@ -143,9 +143,7 @@ h1{font-size:48px;margin-top:56px}#count{font-size:15px}
 #open{height:72px}#mart{width:52px;height:52px}#mini .n{font-size:15px}#mini .s{font-size:14px}
 #mini:not(.vid) #mnext{display:inline-flex}
 #mini .icon{width:52px}
-#mini.vid{grid-template-columns:200px 1fr 60px 60px 60px;grid-template-rows:1fr;align-items:center;padding:8px 24px 10px 8px}
-.vid #mslot{grid-row:1}.vid #open{grid-column:2;align-items:center;padding:0 0 0 16px}
-#mini.vid .n{font-size:18px}
+.vid #mart{display:block}.vid #mlike{display:inline-flex}#mini.vid{padding-right:212px}
 #toast{max-width:480px}
 #np>div{max-width:680px;padding:16px 40px calc(40px + var(--safe))}
 .topbar{font-size:15px}
@@ -166,6 +164,6 @@ h1{font-size:48px;margin-top:56px}#count{font-size:15px}
 }
 
 #toast{position:fixed;left:8px;right:8px;bottom:calc(72px + var(--safe));z-index:9;max-width:544px;margin:auto;padding:14px 16px;border-radius:6px;background:#fff;color:#000;font-size:14px;font-weight:500}
-body.vid #toast{bottom:calc(236px + var(--safe))}
+body.vid #toast{bottom:calc(220px + var(--safe))}
 body.lock #toast{bottom:calc(16px + var(--safe))}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
