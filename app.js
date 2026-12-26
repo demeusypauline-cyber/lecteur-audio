@@ -409,13 +409,20 @@ async function likesOf(source,path,params){
  }while(page&&n<10000);
  return {ok,gone,n,total};
 }
-async function durations(ids){
- if(!ids.length)return {};
- if(script_())return (await ask('durees',{ids})).durees;
- const d={};
- for(let k=0;k<ids.length;k+=50)for(const v of (await api('videos',{part:'contentDetails',id:ids.slice(k,k+50).join()})).items||[])d[v.id]=v.contentDetails?.duration;
- return d;
+// Durée et format : { id: { d:durée, v:1 si l'image est verticale } }
+async function details(ids){
+ const out={};if(!ids.length)return out;
+ if(script_()){
+  const r=await ask('durees',{ids});
+  for(const id in r.durees)out[id]={d:r.durees[id],v:r.verticales?+r.verticales.includes(id):undefined};
+  return out;
+ }
+ for(let k=0;k<ids.length;k+=50)for(const x of (await api('videos',{part:'contentDetails,player',maxHeight:720,id:ids.slice(k,k+50).join()})).items||[])
+  out[x.id]={d:x.contentDetails?.duration,v:+(+x.player?.embedWidth<.9*+x.player?.embedHeight)};
+ return out;
 }
+// Un Short : vidéo verticale de 3 minutes maximum, qui n'est pas un morceau officiel d'album.
+const isShort=t=>!t.album&&(t.v===1&&t.dur<=181||/#shorts?\b/i.test(t.name));
 // J'aime changés ici il y a moins de 10 minutes : YouTube met un moment à les répercuter dans ses listes.
 const touched=new Map();
 let syncing=false;
@@ -447,23 +454,27 @@ async function sync(quiet){
   });
   report.push('Indisponibles : '+gone.size,'Titres uniques : '+found.size,'Actualisé le '+new Date().toLocaleString('fr',{dateStyle:'short',timeStyle:'short'}));
   if(!found.size){$('report').textContent=report.join('\n');return tell('Aucun titre reçu : voir le détail dans les paramètres.')}
-  const before=new Map(yt.map(t=>[t.id,t])),n=found.size;
-  for(const t of found.values())if(before.get(t.id)?.dur)t.dur=before.get(t.id).dur;
-  const missing=[...found.values()].filter(t=>t.dur===undefined).map(t=>t.id);
-  if(missing.length){tell('Lecture des durées…');const d=await durations(missing);for(const id of missing)found.get(id).dur=seconds(d[id])}
+  const before=new Map(yt.map(t=>[t.id,t]));
+  const shorts=new Set(json('yt-shorts',[]).filter(id=>found.has(id))),all_=found.size;
+  for(const id of shorts)found.delete(id);
+  for(const t of found.values()){const b=before.get(t.id);if(b?.dur)t.dur=b.dur;if(b?.v!==undefined)t.v=b.v}
+  const missing=[...found.values()].filter(t=>t.dur===undefined||t.v===undefined).map(t=>t.id);
+  if(missing.length){tell('Lecture des durées…');const d=await details(missing);for(const id of missing){const t=found.get(id);t.dur=seconds(d[id]?.d);if(d[id]?.v!==undefined)t.v=d[id].v}}
+  for(const t of [...found.values()])if(isShort(t)){shorts.add(t.id);found.delete(t.id)}
+  set('yt-shorts',JSON.stringify([...shorts]));report.push('Shorts masqués : '+shorts.size);
   // Liste nettement plus courte lors d'une actualisation automatique : réponse sans doute incomplète, on ne retire rien.
-  const partial=quiet&&n<(only&&music.n>=music.total?.5:.9)*yt.filter(t=>!t.link).length;
-  for(const t of yt)if((t.link||partial)&&!found.has(t.id))found.set(t.id,t);
+  const partial=quiet&&all_<(only&&music.n>=music.total?.5:.9)*yt.filter(t=>!t.link).length;
+  for(const t of yt)if((t.link||partial&&!shorts.has(t.id))&&!found.has(t.id))found.set(t.id,t);
   const fresh=[];
   for(const [id,c] of touched){
    if(Date.now()-c.at>6e5){touched.delete(id);continue}
    if(!c.liked)found.delete(id);else if(!found.has(id))fresh.push(c.t);
   }
-  const next=[...fresh,...found.values()],sig=l=>l.map(t=>[t.id,t.name,t.artist,t.album,t.dur,!!t.link].join()).join('|'),same=sig(next)===sig(yt);
+  const next=[...fresh,...found.values()],sig=l=>l.map(t=>[t.id,t.name,t.artist,t.album,t.dur,t.v,!!t.link].join()).join('|'),same=sig(next)===sig(yt);
   if(!same){yt=next;set('yt-tracks',JSON.stringify(yt));draw()}
   if(only)set('yt-src','ytm');
   set('yt-at',Date.now());set('yt-report',report.join('\n'));$('report').textContent=report.join('\n');
-  tell(n+' titres likés récupérés');
+  tell(found.size+' titres likés récupérés'+(shorts.size?', '+shorts.size+' Shorts masqués':''));
  }catch(e){
   const m=script_()?'Actualisation impossible : '+e.message:token?'YouTube a refusé : '+e.message:'Session Google terminée : touche « Actualiser » à nouveau.';
   tell(m);if(quiet)$('report').textContent=(get('yt-report')||'')+'\n'+m;

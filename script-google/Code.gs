@@ -83,13 +83,15 @@ function likes(source) {
   return { titres: titres, total: total };
 }
 
+// Durée de chaque titre, et liste des vidéos verticales (pour écarter les Shorts).
 function durees(ids) {
-  var r = {};
+  var r = {}, verticales = [];
   ids = ids.slice(0, 10000).map(verifier);
   for (var k = 0; k < ids.length; k += 50) {
-    YouTube.Videos.list('contentDetails', { id: ids.slice(k, k + 50).join(), maxResults: 50 }).items.forEach(function (v) {
+    YouTube.Videos.list('contentDetails,player', { id: ids.slice(k, k + 50).join(), maxHeight: 720 }).items.forEach(function (v) {
       r[v.id] = v.contentDetails.duration;
+      if (Number(v.player.embedWidth) < 0.9 * Number(v.player.embedHeight)) verticales.push(v.id);
     });
   }
-  return { durees: r };
+  return { durees: r, verticales: verticales };
 }
