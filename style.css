@@ -45,6 +45,7 @@ h1{font-size:26px;font-weight:800;letter-spacing:-.02em;margin:32px 0 2px}
 .t .n{font-size:15px}
 .x{width:40px;height:48px;display:grid;place-items:center;color:var(--soft);margin-right:-10px;flex:none}
 .x svg{width:22px;height:22px}
+.x.sh{margin-right:0}.x.sh svg{width:20px;height:20px}
 .on .n{color:var(--rose)}
 .eq{display:inline-block;width:15px;height:15px;margin-right:5px;vertical-align:-2px}
 .addrow{cursor:pointer}.addrow input{position:absolute;opacity:0;width:1px;height:1px}

@@ -72,6 +72,7 @@ function draw(){
  $('list').replaceChildren(...rows.map(t=>{
   const li=document.createElement('li'),b=document.createElement('button');li.dataset.key=t.key;
   b.className='t';b.append(art(t),label(t));b.onclick=()=>{if(t.id&&$('ytm').checked)return openMusic(t);queue=rows;seen=[];load(t,true)};li.append(b);
+  if(t.id){const p=document.createElement('button');p.className='x sh';p.innerHTML='<svg aria-hidden="true"><use href="#i-share"/></svg>';p.setAttribute('aria-label','Partager '+t.name);p.onclick=()=>share(t);li.append(p)}
   const m=document.createElement('button');m.className='x';m.innerHTML='<svg aria-hidden="true"><use href="#i-dots"/></svg>';m.setAttribute('aria-label','Options de '+t.name);m.onclick=()=>sheet(t);li.append(m);
   return li}));
  mark();
@@ -303,8 +304,8 @@ $('like').onclick=$('mlike').onclick=async()=>{
 $('share').onclick=()=>share(cur);
 async function share(t){
  if(!t?.id)return;
- const url='https://music.youtube.com/watch?v='+t.id;
- if(navigator.share){try{await navigator.share({title:t.name,url})}catch(e){if(e.name!=='AbortError')say('Partage impossible : '+url)}}
+ const url='https://www.youtube.com/watch?v='+t.id;
+ if(navigator.share){try{await navigator.share({url})}catch(e){if(e.name!=='AbortError')say('Partage impossible : '+url)}}
  else{try{await navigator.clipboard.writeText(url);say('Lien copié.')}catch(e){say(url)}}
 }
 
