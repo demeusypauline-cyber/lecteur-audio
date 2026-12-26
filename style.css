@@ -208,6 +208,14 @@ h1{font-size:48px;margin-top:56px}#count{font-size:15px}
 #play{width:80px;height:80px}#play svg{width:36px;height:36px}
 }
 /* à l'horizontale : pochette à gauche, commandes à droite */
+/* récap : évolution du top 5 */
+#cbox{position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none}#cbox svg{display:block;overflow:visible}
+#cbox text{fill:var(--soft);font-size:11px}#cbox .grid{stroke:#ffffff14}#cbox .cross{stroke:#ffffff66}
+#cbox path{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}#cbox circle{stroke:var(--bg);stroke-width:2}
+#cbox .dim{opacity:.18}#cbox button{position:absolute;right:0;height:28px;font-size:13px;font-weight:600;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cread{margin-top:8px;min-height:22px;font-size:13px;color:var(--soft)}#cread p{display:flex;align-items:center;gap:8px;margin:4px 0}#cread b{color:var(--ink)}#cread i{width:14px;height:2px;flex:none;border-radius:1px}
+#cread span{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mv{flex:none;display:flex;align-items:center;gap:2px;min-width:34px;justify-content:flex-end;font-size:13px;font-weight:700;color:var(--soft)}.mv svg{width:14px;height:14px}.mv.up{color:var(--rose)}
 /* récap : 1 à 5 à gauche, 6 à 10 à droite */
 @media(min-width:600px){#rsongs,#rartists,#ralbums{display:grid;grid-auto-flow:column;grid-template:repeat(5,auto)/repeat(2,minmax(0,1fr));column-gap:24px}#rsongs li,#rartists li,#ralbums li{min-width:0}}
 @media(min-width:600px) and (orientation:landscape){
