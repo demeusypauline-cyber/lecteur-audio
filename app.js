@@ -187,7 +187,11 @@ let heard=0,counted=false,tickAt=0,wasOn=false,dirty=false,span=get('span')||'mo
 const two=n=>String(n).padStart(2,'0'),monthOf=d=>d.getFullYear()+'-'+two(d.getMonth()+1),dayOf=d=>monthOf(d)+'-'+two(d.getDate());
 // Points : +1 quand 80 % du titre a été écouté, −1 quand on le passe avant 30 %. Un seul point par lecture.
 const points=json('points',{});let won=false;
-const heardPart=()=>{const n=length()||cur?.dur||0;return n?heard*(+$('rate').value||1)/n:0};
+// Durée connue du titre d'abord : pendant une pub, le lecteur peut donner celle de la pub.
+const realLength=()=>cur?.dur||length()||0;
+const inAd=()=>!!cur?.id&&!!cur.dur&&length()>0&&Math.abs(length()-cur.dur)>3;
+let content=0,posAt=0;
+const heardPart=()=>{const n=realLength();return n?content/n:0};
 function score(t,d){
  const p=parts(t);points[t.key]=(points[t.key]||0)+d;playNames[t.key]=[p.title,p.artist,albumOf(t),t.id||''];
  set('points',JSON.stringify(points));dirty=true;if(layers.includes('lib')&&libKind==='rank'){drawLib();mark()}
@@ -195,16 +199,19 @@ function score(t,d){
 const pts=n=>(n>0?'+':n<0?'−':'')+Math.abs(n)+' point'+(Math.abs(n)>1?'s':'');
 // « Suivant » demandé par Pauline (bouton, glissement, casque) ; la fin normale d'un titre ne passe pas par ici.
 function skip(){
- const t=cur,n=length()||t?.dur||0,early=!won&&heard>0&&n&&heardPart()<.3&&time()/n<.3;
+ const t=cur,n=realLength(),early=!won&&heard>0&&n&&heardPart()<.3&&time()/n<.3;
  step(1);if(early&&cur!==t)score(t,-1);
 }
 function listen(){
- const now=Date.now(),dt=(now-tickAt)/1000,isOn=!!cur&&playing();tickAt=now;
- if(isOn&&wasOn&&dt>0&&dt<90){ // au-delà, l'appareil dormait
+ const now=Date.now(),wall=(now-tickAt)/1000,isOn=!!cur&&playing()&&!inAd();tickAt=now;
+ // On compte l'avancée du morceau, pas l'horloge : elle est figée pendant une pub ou un chargement.
+ const pos=isOn?time():posAt,moved=pos-posAt,dt=Math.min(wall,moved);posAt=pos;
+ if(isOn&&wasOn&&dt>0&&wall<90){ // au-delà, l'appareil dormait
+  content+=Math.min(moved,wall*2.2); // vitesse ×2 possible, mais pas un saut dans la barre
   const d=new Date(),M=plays[monthOf(d)]||={t:{},h:Array(24).fill(0),d:{}},x=M.t[cur.key]||=[0,0],p=parts(cur);
   x[1]+=dt;M.h[d.getHours()]+=dt;M.d[dayOf(d)]=(M.d[dayOf(d)]||0)+dt;heard+=dt;dirty=true;
   if(!won&&heardPart()>=.8){won=true;score(cur,1)}
-  if(!counted&&heard>=Math.min(30,(length()||60)/2)){counted=true;x[0]++;playNames[cur.key]=[p.title,p.artist,albumOf(cur),cur.id||'']}
+  if(!counted&&heard>=Math.min(30,(realLength()||60)/2)){counted=true;x[0]++;playNames[cur.key]=[p.title,p.artist,albumOf(cur),cur.id||'']}
  }
  if(wasOn&&!isOn)saveplays();wasOn=isOn;
 }
@@ -279,7 +286,7 @@ const seek=s=>{if(!cur)return;const v=Math.max(0,Math.min(length(),s));if(cur.id
 let url=null,resume=false;
 function savePos(){if(cur?.file&&a.currentTime>0)set('pos:'+cur.key,a.ended?0:a.currentTime)}
 async function load(t,go){
- heard=0;counted=won=false;
+ heard=content=posAt=0;counted=won=false;
  savePos();cur=t;say('');set('last',t.key);
  a.pause();if(player?.pauseVideo)player.pauseVideo();
  $('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;art(t,$('mart'));{const c=document.querySelector('.cover'),p=picOf(t);c.textContent='';if(p){const i=new Image();i.alt='';i.src=p;c.append(i)}}
