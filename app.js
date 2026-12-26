@@ -14,17 +14,17 @@ addEventListener('unhandledrejection',e=>say('Erreur : '+(e.reason?.message||'in
 
 // Écrans superposés : le bouton Retour d'Android ferme celui du dessus.
 const layers=[],TABS=['lib','recap'];let closed=null;
-const OVER=['sheet','sortsheet','settings'],covered=()=>layers.some(l=>OVER.includes(l)); // ceux qui recouvrent la vidéo
-function show(id){if(layers.includes(id))return;if(OVER.includes(id))hold();layers.push(id);$(id).hidden=false;history.pushState(layers.length,'');lock();ui()}
+const menuOpen=()=>['sheet','sortsheet'].includes(layers.at(-1)); // la vidéo passe alors en haut, au-dessus du menu
+function show(id){if(layers.includes(id))return;layers.push(id);$(id).hidden=false;history.pushState(layers.length,'');lock();ui()}
 function lock(){
- document.body.classList.toggle('lock',layers.length>0);document.body.classList.toggle('over',covered()||layers.includes('np'));
+ document.body.classList.toggle('lock',layers.length>0);document.body.classList.toggle('over',menuOpen()||layers.includes('np'));document.body.classList.toggle('menu',menuOpen());
  const tab=TABS.includes(layers[0])?layers[0]:'';
  for(const [id,k] of [['tlikes',''],['tlib','lib'],['trecap','recap']])$(id).toggleAttribute('aria-current',tab===k);
 }
 const back=()=>new Promise(ok=>{closed=ok;history.back()});
 addEventListener('popstate',()=>{
  const id=layers.pop();if(id)$(id).hidden=true;
- lock();ui();release();
+ lock();ui();
  const ok=closed;closed=null;ok?.();
 });
 
@@ -253,7 +253,7 @@ let url=null,resume=false;
 function savePos(){if(cur?.file&&a.currentTime>0)set('pos:'+cur.key,a.ended?0:a.currentTime)}
 async function load(t,go){
  heard=0;counted=false;
- savePos();cur=t;held=false;say('');set('last',t.key);
+ savePos();cur=t;say('');set('last',t.key);
  a.pause();if(player?.pauseVideo)player.pauseVideo();
  $('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;art(t,$('mart'));{const c=document.querySelector('.cover'),p=picOf(t);c.textContent='';if(p){const i=new Image();i.alt='';i.src=p;c.append(i)}}
  if('mediaSession'in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:t.name});
@@ -291,17 +291,13 @@ function ended(){if(cur?.file)set('pos:'+cur.key,0);step(1)}
 
 // ---------- affichage ----------
 function place(){
- const v=$('video'),yt=!!cur?.id,open=!$('np').hidden,seen=yt&&!covered();
+ const v=$('video'),yt=!!cur?.id,open=!$('np').hidden,seen=yt;
  v.classList.toggle('show',seen);$('mini').classList.toggle('vid',yt);document.body.classList.toggle('vid',yt);
  $('slot').hidden=!yt;$('slot').classList.toggle('sq',yt&&!!albumOf(cur));document.querySelector('.cover').classList.toggle('gone',yt);
  if(!seen)return;
- const r=$(open?'slot':'mslot').getBoundingClientRect();
+ const r=menuOpen()?{top:12,left:(innerWidth-200)/2,width:200,height:200}:$(open?'slot':'mslot').getBoundingClientRect();
  Object.assign(v.style,{top:r.top+'px',left:r.left+'px',width:r.width+'px',height:r.height+'px',right:'auto',bottom:'auto',margin:'0'});
 }
-// Un panneau qui recouvre la vidéo la met en pause ; elle reprend quand il se ferme.
-let held=false;
-const hold=()=>{if(cur?.id&&playing()){held=true;player.pauseVideo()}};
-const release=()=>{if(held&&cur?.id&&!covered()){held=false;player.playVideo()}};
 function ui(){
  $('mini').hidden=!cur;$('like').hidden=$('mlike').hidden=$('share').hidden=!cur?.id;
  const p=!!cur&&playing();
@@ -587,11 +583,11 @@ $('sshare').onclick=async()=>{await back();share(picked)};
 // Ouvre l'appli YouTube Music (ou son site), seule autorisée à jouer en arrière-plan.
 // « RDAMVM » + titre = la radio de ce titre : des morceaux similaires s'enchaînent.
 function openMusic(t){
- held=false;a.pause();if(player?.pauseVideo)player.pauseVideo();
+ a.pause();if(player?.pauseVideo)player.pauseVideo();
  const path='music.youtube.com/watch?v='+t.id+'&list=RDAMVM'+t.id,web='https://'+path;
  location.href=/Android/.test(navigator.userAgent)?'intent://'+path+'#Intent;scheme=https;package=com.google.android.apps.youtube.music;S.browser_fallback_url='+encodeURIComponent(web)+';end':web;
 }
-$('smusic').onclick=async()=>{held=false;await back();openMusic(picked)};
+$('smusic').onclick=async()=>{await back();openMusic(picked)};
 function dropYt(t){yt=yt.filter(x=>x!==t);queue=queue.filter(x=>x!==t);upnext=upnext.filter(x=>x!==t);set('yt-tracks',JSON.stringify(yt));draw()}
 $('sdel').onclick=async()=>{await back();picked.file?remove(picked):dropYt(picked)};
 $('sunlike').onclick=async()=>{
