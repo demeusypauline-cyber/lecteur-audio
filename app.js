@@ -566,7 +566,7 @@ function place(){
  v.classList.toggle('show',seen);$('mini').classList.toggle('vid',yt);document.body.classList.toggle('vid',yt);
  $('slot').hidden=!yt;$('slot').classList.toggle('sq',yt&&!!albumOf(cur));document.querySelector('.cover').classList.toggle('gone',yt);
  if(!seen)return;
- const r=menuOpen()?{top:12,left:(innerWidth-25)/2,width:25,height:25}:$(open?'slot':'mslot').getBoundingClientRect();
+ const r=menuOpen()?{top:12,left:(innerWidth-56)/2,width:56,height:56}:$(open?'slot':'mslot').getBoundingClientRect();
  Object.assign(v.style,{top:r.top+'px',left:r.left+'px',width:r.width+'px',height:r.height+'px',right:'auto',bottom:'auto',margin:'0'});
 }
 function ui(){
