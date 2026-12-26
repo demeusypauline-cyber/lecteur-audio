@@ -4,7 +4,6 @@ const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}},set=(k,v
 const json=(k,d)=>{try{return JSON.parse(get(k))||d}catch(e){return d}};
 const fmt=s=>{s=Math.floor(s||0);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(s%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+x:m+':'+x};
 const say=t=>{for(const e of document.querySelectorAll('.say'))e.textContent=t};
-const PLAY='M8 5v14l11-7z',PAUSE='M6 5h4v14H6zm8 0h4v14h-4z';
 
 let files=[],yt=json('yt-tracks',[]);
 let queue=[],cur=null,db=null,seen=[];
@@ -55,8 +54,8 @@ function draw(){
  $('list').replaceChildren(...rows.map(t=>{
   const li=document.createElement('li'),b=document.createElement('button');li.dataset.key=t.key;
   if(cur&&t.key===cur.key)li.className='on';
-  b.className='t';b.append(art(t),label(t));b.onclick=()=>{queue=rows;seen=[];load(t,true)};li.append(b);
-  const m=document.createElement('button');m.className='x';m.textContent='⋮';m.setAttribute('aria-label','Options de '+t.name);m.onclick=()=>sheet(t);li.append(m);
+  b.className='t';b.append(art(t),label(t));b.onclick=()=>{if(t.id&&$('ytm').checked)return openMusic(t);queue=rows;seen=[];load(t,true)};li.append(b);
+  const m=document.createElement('button');m.className='x';m.innerHTML='<svg aria-hidden="true"><use href="#i-dots"/></svg>';m.setAttribute('aria-label','Options de '+t.name);m.onclick=()=>sheet(t);li.append(m);
   return li}));
 }
 
@@ -137,7 +136,7 @@ function ui(){
  $('mini').hidden=!cur;$('like').hidden=$('share').hidden=!cur?.id;
  const p=!!cur&&playing();
  $('play').classList.toggle('on',p);$('play').setAttribute('aria-label',p?'Pause':'Lecture');
- $('mplay').querySelector('path').setAttribute('d',p?PAUSE:PLAY);
+ $('mplay').querySelector('use').setAttribute('href',p?'#i-pause':'#i-play');
  const t=cur?time():0,n=cur?length():0,v=n?t/n*1000:0;
  $('cur').textContent=fmt(t);$('dur').textContent=fmt(n);$('seek').value=v;$('seek').style.setProperty('--p',v/10+'%');$('bar').style.width=v*.097+'%';
  place();
@@ -289,7 +288,7 @@ $('mix').onclick=()=>{const r=found();if(!r.length)return;queue=r;seen=[];load(r
 let picked=null;
 function sheet(t){
  picked=t;$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t);art(t,$('sart'));
- $('sshare').hidden=!t.id;$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
+ $('sshare').hidden=$('smusic').hidden=!t.id;$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
  $('sheet').hidden=false;hold();place();
 }
 $('sheet').hidden=true;
@@ -297,6 +296,15 @@ const closeSheet=()=>{$('sheet').hidden=true;place();release()};
 $('scancel').onclick=closeSheet;$('sheet').onclick=e=>{if(e.target===$('sheet'))closeSheet()};
 $('snext').onclick=()=>{closeSheet();if(!cur){queue=found();return load(picked,true)}upnext.push(picked);say('Sera lu après le titre en cours.')};
 $('sshare').onclick=()=>{closeSheet();share(picked)};
+// Ouvre l'appli YouTube Music (ou son site), seule autorisée à jouer en arrière-plan.
+// Un titre aimé est ouvert dans la liste « J'aime » (LM) pour que la suite s'enchaîne.
+function openMusic(t){
+ held=false;a.pause();if(player?.pauseVideo)player.pauseVideo();
+ const path='music.youtube.com/watch?v='+t.id+(t.link?'':'&list=LM'),web='https://'+path;
+ location.href=/Android/.test(navigator.userAgent)?'intent://'+path+'#Intent;scheme=https;package=com.google.android.apps.youtube.music;S.browser_fallback_url='+encodeURIComponent(web)+';end':web;
+}
+$('smusic').onclick=()=>{held=false;closeSheet();openMusic(picked)};
+$('ytm').checked=get('ytm')==='1';$('ytm').onchange=e=>set('ytm',e.target.checked?'1':'0');
 function dropYt(t){yt=yt.filter(x=>x!==t);queue=queue.filter(x=>x!==t);upnext=upnext.filter(x=>x!==t);set('yt-tracks',JSON.stringify(yt));draw()}
 $('sdel').onclick=()=>{closeSheet();picked.file?remove(picked):dropYt(picked)};
 $('sunlike').onclick=async()=>{
