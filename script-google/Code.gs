@@ -33,6 +33,7 @@ function doPost(e) {
     else if (q.action === 'durees') r = durees(q.ids);
     else if (q.action === 'note') r = { note: YouTube.Videos.getRating(verifier(q.id)).items[0].rating };
     else if (q.action === 'noter') r = noter(q.id, q.note);
+    else if (q.action === 'pochette') r = pochette(q.id);
     else if (q.action === 'synchro') r = synchro(q);
     else if (q.action === 'lecture') r = lecture(q);
     else if (q.action === 'fichiers') r = fichiers();
@@ -57,6 +58,16 @@ function noter(id, note) {
   if (note !== 'like' && note !== 'none') throw new Error('note invalide');
   YouTube.Videos.rate(verifier(id), note);
   return { note: note };
+}
+
+// Photo d'un titre, pour l'écrire dans le fichier audio.
+function pochette(id) {
+  var tailles = ['maxresdefault', 'hq720', 'mqdefault'];
+  for (var k = 0; k < tailles.length; k++) {
+    var r = UrlFetchApp.fetch('https://i.ytimg.com/vi/' + verifier(id) + '/' + tailles[k] + '.jpg', { muteHttpExceptions: true });
+    if (r.getResponseCode() === 200) return { image: Utilities.base64Encode(r.getContent()) };
+  }
+  throw new Error('photo introuvable');
 }
 
 // Le nom de l'album est écrit dans la description des morceaux officiels.

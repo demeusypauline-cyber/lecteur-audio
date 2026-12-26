@@ -423,6 +423,89 @@ function getPlayer(){
   script('https://www.youtube.com/iframe_api').catch(()=>{ready=null;say('Pas de connexion internet : seuls tes fichiers peuvent être lus.');ko()});
  }));
 }
+// ---------- étiquettes écrites dans le fichier audio lui-même (MP3, M4A, FLAC), lisibles par tous les lecteurs ----------
+const utf8=x=>new TextEncoder().encode(x),glue=(...l)=>{const o=new Uint8Array(l.reduce((n,x)=>n+x.length,0));let i=0;for(const x of l){o.set(x,i);i+=x.length}return o};
+const be=(n,size=4)=>Uint8Array.from({length:size},(_,i)=>Math.floor(n/2**(8*(size-1-i)))%256),rd=(b,i,size=4)=>{let n=0;for(let k=0;k<size;k++)n=n*256+b[i+k];return n};
+const latin=(b,i,n)=>String.fromCharCode(...b.subarray(i,i+n));
+function tagMp3(b,g){
+ const frames=[],frame=(id,body)=>frames.push(utf8(id),be(body.length),be(0,2),body);
+ const text=(id,v)=>{if(!v)return;const u=new Uint8Array(3+v.length*2);u.set([1,255,254]);for(let i=0;i<v.length;i++){const c=v.charCodeAt(i);u[3+i*2]=c&255;u[4+i*2]=c>>8}frame(id,u)};
+ text('TIT2',g.title);text('TPE1',g.artist);text('TALB',g.album);
+ if(g.pic)frame('APIC',glue([0],utf8('image/jpeg'),[0,3,0],g.pic));
+ let from=0;
+ while(latin(b,from,3)==='ID3'){ // ancienne étiquette retirée ; ses autres informations sont gardées quand le format est le même
+  const size=(b[from+6]<<21)|(b[from+7]<<14)|(b[from+8]<<7)|b[from+9],end=from+10+size;
+  if(b[from+3]===3&&!b[from+5])for(let i=from+10;i+10<end&&b[i];){
+   const id=latin(b,i,4),n=rd(b,i+4);if(!/^[A-Z0-9]{4}$/.test(id)||i+10+n>end)break;
+   if(!['TIT2','TPE1','TALB',...(g.pic?['APIC']:[])].includes(id))frames.push(b.slice(i,i+10+n));i+=10+n}
+  from=end+(b[from+5]&16?10:0);
+ }
+ const to=latin(b,b.length-128,3)==='TAG'?b.length-128:b.length,body=glue(...frames),n=body.length;
+ return glue(utf8('ID3'),[3,0,0,n>>21&127,n>>14&127,n>>7&127,n&127],body,b.subarray(from,to));
+}
+function tagFlac(b,g){
+ const blocks=[];let i=4,last=false,comments=[],vendor=utf8('lecteur');
+ while(!last){
+  last=!!(b[i]&128);const type=b[i]&127,n=rd(b,i+1,3),body=b.slice(i+4,i+4+n);i+=4+n;
+  if(type===4){const v=new DataView(body.buffer);let k=4+v.getUint32(0,true);vendor=body.slice(4,k);let c=v.getUint32(k,true);k+=4;for(;c--;){const l=v.getUint32(k,true);comments.push(body.slice(k+4,k+4+l));k+=4+l}}
+  else if(type!==1&&!(type===6&&g.pic))blocks.push([type,body]);
+ }
+ const own=[['TITLE',g.title],['ARTIST',g.artist],['ALBUM',g.album]].filter(x=>x[1]),le=n=>be(n).reverse();
+ comments=comments.filter(c=>!own.some(([k])=>new TextDecoder().decode(c).toUpperCase().startsWith(k+'='))).concat(own.map(([k,v])=>utf8(k+'='+v)));
+ blocks.push([4,glue(le(vendor.length),vendor,le(comments.length),...comments.flatMap(c=>[le(c.length),c]))]);
+ if(g.pic)blocks.push([6,glue(be(3),be(10),utf8('image/jpeg'),be(0),be(g.side),be(g.side),be(24),be(0),be(g.pic.length),g.pic)]);
+ return glue(utf8('fLaC'),...blocks.flatMap(([t,x],k)=>[[t|(k===blocks.length-1?128:0)],be(x.length,3),x]),b.subarray(i));
+}
+function tagMp4(b,g){
+ const boxes=(x,i=0)=>{const l=[];while(i+8<=x.length){let n=rd(x,i),h=8;if(n===1){n=rd(x,i+8,8);h=16}if(n===0)n=x.length-i;if(n<h||i+n>x.length)throw new Error('fichier abîmé');l.push({t:latin(x,i+4,4),at:i,all:x.subarray(i,i+n),in:x.subarray(i+h,i+n)});i+=n}return l};
+ const name=t=>Uint8Array.from(t,c=>c.charCodeAt(0)),box=(t,...p)=>{const c=glue(...p);return glue(be(c.length+8),name(t),c)};
+ const top=boxes(b),moov=top.find(x=>x.t==='moov');if(!moov)throw new Error('fichier abîmé');
+ const inside=boxes(moov.in),udta=inside.find(x=>x.t==='udta'),u=udta?boxes(udta.in):[],meta=u.find(x=>x.t==='meta'),m=meta?boxes(meta.in,4):[],ilst=m.find(x=>x.t==='ilst');
+ const mine={'\xa9nam':g.title&&[1,utf8(g.title)],'\xa9ART':g.artist&&[1,utf8(g.artist)],'\xa9alb':g.album&&[1,utf8(g.album)],covr:g.pic&&[13,g.pic]};
+ const items=[...(ilst?boxes(ilst.in):[]).filter(x=>!mine[x.t]).map(x=>x.all),...Object.entries(mine).filter(x=>x[1]).map(([k,[type,v]])=>box(k,box('data',be(type),be(0),v)))];
+ const hdlr=box('hdlr',be(0),be(0),name('mdirappl'),be(0,9));
+ const newMeta=box('meta',be(0),...(m.some(x=>x.t==='hdlr')?[]:[hdlr]),...m.filter(x=>x.t!=='ilst'&&x.t!=='free').map(x=>x.all),box('ilst',...items));
+ const newMoov=box('moov',...inside.filter(x=>x!==udta).map(x=>x.all),box('udta',...u.filter(x=>x!==meta).map(x=>x.all),newMeta));
+ // les adresses du son avancent si l'étiquette est écrite avant lui
+ const delta=newMoov.length-moov.all.length,shift=(x,base)=>{for(const c of boxes(x)){const o=base+c.at+(c.all.length-c.in.length);
+  if(['trak','mdia','minf','stbl'].includes(c.t))shift(c.in,o);
+  else if(c.t==='stco'||c.t==='co64'){const w=c.t==='stco'?4:8;for(let k=0,n=rd(c.in,4);k<n;k++){const p=o+8+k*w,v=rd(newMoov,p,w);if(v>moov.at)newMoov.set(be(v+delta,w),p)}}}};
+ shift(newMoov.subarray(8),8);
+ return glue(...top.map(x=>x===moov?newMoov:x.all));
+}
+// Pochette YouTube, recadrée en carré comme dans l'appli. Si YouTube refuse la lecture directe, le script Google la lit.
+async function coverOf(id){
+ const square=async blob=>{const i=await createImageBitmap(blob),n=Math.min(i.width,i.height),side=Math.min(n,800),c=document.createElement('canvas');c.width=c.height=side;c.getContext('2d').drawImage(i,(i.width-n)/2,(i.height-n)/2,n,n,0,0,side,side);
+  return {blob:await new Promise(ok=>c.toBlob(ok,'image/jpeg',.92)),side}};
+ for(const k of ['maxresdefault','hq720','mqdefault'])try{const x=await fetch('https://i.ytimg.com/vi/'+id+'/'+k+'.jpg',{referrerPolicy:'no-referrer'});if(x.ok)return await square(await x.blob())}catch(e){break}
+ if(script_())try{return await square(new Blob([from64((await ask('pochette',{id})).image)]))}catch(e){}
+ return null;
+}
+const kindOf=b=>latin(b,0,4)==='fLaC'?tagFlac:latin(b,4,4)==='ftyp'?tagMp4:latin(b,0,3)==='ID3'||b[0]===255&&(b[1]&224)===224?tagMp3:null;
+const lengthOf=file=>new Promise(ok=>{const u=URL.createObjectURL(file),m=new Audio(),end=x=>{URL.revokeObjectURL(u);ok(x)};m.preload='metadata';m.onloadedmetadata=()=>end(m.duration);m.onerror=()=>end(0);setTimeout(end,8000,0);m.src=u});
+// t.rev : date de l'écriture dans le fichier. La version la plus récente gagne sur tous les appareils.
+async function engrave(t){
+ const old=t.file,write=kindOf(new Uint8Array(await old.slice(0,12).arrayBuffer()));if(!write)return 'format';
+ const c=await coverOf(t.orig.id);if(!c&&t.rev)return 'photo';
+ const pic=c&&new Uint8Array(await c.blob.arrayBuffer()),p=parts(t),file=new File([write(new Uint8Array(await old.arrayBuffer()),{title:p.title,artist:p.artist,album:albumOf(t),pic,side:c?.side})],old.name,{type:old.type,lastModified:Date.now()});
+ const was=await lengthOf(old),now=await lengthOf(file);if(!now||isFinite(was)&&Math.abs(was-now)>1)throw new Error('durée changée'); // au moindre doute, on garde l'original
+ if(!files.includes(t)||t.file!==old)return 'plus tard';
+ const before={file:t.file,rev:t.rev,tag:t.tag,pic:t.engraved};
+ t.file=file;t.rev=Date.now();t.engraved=!!c;if(c)t.tag={...t.tag,pic:c.blob};
+ try{await saveFile(t)}catch(e){t.file=before.file;t.rev=before.rev;t.tag=before.tag;t.engraved=before.pic;throw e}
+ draw();syncSoon();return c?'':'photo';
+}
+let engraving=false;
+async function engraveAll(speak){
+ if(engraving||!db)return;engraving=true;
+ for(const t of files.filter(t=>t.orig&&!t.engraved&&t.kind!=='autre')){
+  let x;try{x=await engrave(t)}catch(e){x='erreur'}
+  if(x==='format'){t.kind='autre';saveFile(t).catch(()=>{})}
+  if(t===speak)say({'':'Titre remplacé : titre, auteur, album et photo sont écrits dans le fichier.',photo:'Titre remplacé. Infos écrites dans le fichier, mais pas la photo : YouTube l’a refusée.',format:'Titre remplacé. Ce format de fichier ne permet pas d’y écrire les infos.',erreur:'Titre remplacé. Les infos n’ont pas pu être écrites : fichier laissé tel quel.'}[x]||'Titre remplacé.');
+ }
+ engraving=false;
+}
+
 // Titre refusé par YouTube : on le range dans « Indisponibles » et on passe au suivant, sans toucher à sa note.
 let refusals=0;
 function refused(code){
@@ -565,7 +648,7 @@ async function replaceBy(y,f){
  yt=yt.filter(x=>x!==y);set('yt-tracks',JSON.stringify(yt));
  if(db)try{const q=store('readwrite').put(t);q.transaction.onabort=()=>say('Pas assez de place : ce fichier ne sera pas gardé après fermeture.')}catch(x){say('Fichier non gardé après fermeture.')}
  if(cur===y){const k=[heard,content,counted,won],place_=atKey;if(at)set('pos:'+key,at);resume=true;load(t,swapOn);atKey=place_;[heard,content,counted,won]=k;posAt=at}
- draw();measure();say('Titre remplacé : la note et les écoutes sont gardées.');
+ t.engraved=false;draw();measure();say('Titre remplacé. Écriture des infos dans le fichier…');engraveAll(t);
 }
 $('swapfile').onchange=e=>{const f=e.target.files[0],y=swapOut;e.target.value='';if(f&&y)replaceBy(y,f)};
 function remove(t,fromElsewhere){
@@ -598,7 +681,7 @@ try{
  const r=indexedDB.open('lecteur',1);
  r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'key'});
  r.onsuccess=()=>{db=r.result;const q=store('readonly').getAll();q.onsuccess=()=>{
-  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));draw();restore();measure();syncAll();scan()}};
+  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));draw();restore();measure();syncAll();scan();setTimeout(engraveAll,5000)}};
 }catch(e){say('Ce navigateur ne garde pas les fichiers.')}
 
 // ---------- compte YouTube ----------
@@ -746,7 +829,7 @@ async function scan(){
      f=new File([await f.arrayBuffer()],f.name,{type:f.type||'audio/mpeg',lastModified:f.lastModified})}catch(e){continue}
     // copie complète : l'original peut ensuite être supprimé du téléphone
     const t={key:f.name+'|'+f.size,name:f.name.replace(/\.[^.]+$/,''),file:f,at:Date.now()};
-    if(!files.some(x=>x.key===t.key)){try{await saveFile(t)}catch(e){full=true;continue}files.push(t);added++;if(added%10===0)$('wstat').textContent=many(added,'nouveau titre').replace('nouveau titres','nouveaux titres')+'…'}
+    if(!files.some(x=>x.key===t.key||x.rev&&x.file.size===f.size)){try{await saveFile(t)}catch(e){full=true;continue}files.push(t);added++;if(added%10===0)$('wstat').textContent=many(added,'nouveau titre').replace('nouveau titres','nouveaux titres')+'…'}
     seen.add(at);w.keys={...w.keys,[at]:t.key};
    }
    for(const p in w.dirs)w.dirs[p].n=count[p]||0;
@@ -757,6 +840,18 @@ async function scan(){
  scanning=false;if(added){draw();measure();syncSoon();say(added>1?added+' nouveaux titres ajoutés':'1 nouveau titre ajouté')}
  if(full)say('Pas assez de place sur cet appareil : certains fichiers n’ont pas été ajoutés.');
  drawWatch();if(fresh.length)askDirs(fresh);
+}
+// Originaux d'un titre dans les dossiers surveillés : [dossier, chemin/fichier]
+const originals=t=>watch.flatMap(w=>Object.entries(w.keys||{}).filter(([,k])=>k===t.key).map(([at])=>[w,at]));
+async function eraseOriginals(t){
+ let done=0,failed=0;
+ for(const [w,at] of originals(t))try{
+  if(await w.handle.requestPermission({mode:'readwrite'})!=='granted')throw 0;
+  const way=at.split('/').filter(Boolean),name=way.pop();let d=w.handle;for(const x of way)d=await d.getDirectoryHandle(x);
+  const f=await(await d.getFileHandle(name)).getFile();if(f.name+'|'+f.size!==t.key)throw 0; // un autre fichier a pris sa place : on n'y touche pas
+  await d.removeEntry(name);done++;delete w.keys[at];await keepWatch(w);
+ }catch(e){if(e?.name==='NotFoundError'){delete w.keys[at];keepWatch(w).catch(()=>{})}else failed++}
+ return [done,failed];
 }
 const dirName=(w,p)=>p?p.split('/').pop():w.name;
 function dirRow(w,p,changed){
@@ -786,7 +881,7 @@ function askDirs(l){
  show('dirsheet');
 }
 $('wadd').onclick=async()=>{
- let h;try{h=await showDirectoryPicker({id:'musique',mode:'read'})}catch(e){if(e.name!=='AbortError')say('Ce dossier ne peut pas être ouvert : choisis-en un autre.');return}
+ let h;try{h=await showDirectoryPicker({id:'musique',mode:'readwrite'})}catch(e){if(e.name!=='AbortError')say('Ce dossier ne peut pas être ouvert : choisis-en un autre.');return}
  for(const w of watch)if(await w.handle.isSameEntry(h))return say('Ce dossier est déjà surveillé.');
  const w={id:crypto.randomUUID(),handle:h,name:h.name,dirs:{},seen:[]};watch.push(w);await keepWatch(w);$('wstat').textContent='Recherche des sons…';await scan();
  if(!Object.keys(w.dirs).length)say('Aucun fichier audio dans ce dossier pour le moment.');
@@ -831,17 +926,18 @@ async function syncStats(){
 }
 // --- fichiers : chacun n'est envoyé et reçu qu'une fois
 const saveFile=t=>new Promise((ok,ko)=>{const q=store('readwrite').put(t).transaction;q.oncomplete=ok;q.onabort=()=>ko(new Error('pas assez de place sur cet appareil'))});
-const infosOf=t=>({key:t.key,name:t.name,at:t.at||0,tag:t.tag?{title:t.tag.title,artist:t.tag.artist,album:t.tag.album}:undefined,thumb:t.orig?t.thumb:undefined,orig:t.orig});
+const infosOf=t=>({key:t.key,name:t.name,at:t.at||0,rev:t.rev,engraved:t.engraved,tag:t.tag?{title:t.tag.title,artist:t.tag.artist,album:t.tag.album}:undefined,thumb:t.orig?t.thumb:undefined,orig:t.orig});
 const PART=3*1024*1024;
 const to64=blob=>new Promise((ok,ko)=>{const f=new FileReader();f.onload=()=>ok(f.result.slice(f.result.indexOf(',')+1));f.onerror=ko;f.readAsDataURL(blob)});
 const from64=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
 async function sendFile(t){
- const {adresse}=await ask('ouvrir',{infos:infosOf(t),taille:t.file.size,mime:t.file.type});let id;
- for(let k=0;k<t.file.size;k+=PART)id=(await ask('envoyer',{adresse,debut:k,total:t.file.size,morceau:await to64(t.file.slice(k,k+PART))})).id;
+ const {file,rev,drive:old}=t,{adresse}=await ask('ouvrir',{infos:infosOf(t),taille:file.size,mime:file.type});let id;
+ for(let k=0;k<file.size;k+=PART)id=(await ask('envoyer',{adresse,debut:k,total:file.size,morceau:await to64(file.slice(k,k+PART))})).id;
  if(!id)throw new Error('fichier mal envoyé');
  if(!files.includes(t)){await ask('supprimer',{id});return}
- t.drive=id;t.dirty=false;await saveFile(t);
+ t.drive=id;t.dirty=t.rev!==rev;await saveFile(t);if(old&&old!==id)await ask('supprimer',{id:old}).catch(()=>{});
 }
+const bytesOf=async f=>{const bits=[];for(let k=0;k<f.taille;k+=PART)bits.push(from64((await ask('lire',{id:f.id,debut:k})).morceau));const file=new File(bits,f.infos.name,{type:f.mime});if(file.size!==f.taille)throw new Error('fichier mal reçu');return file};
 // Titre YouTube remplacé sur un autre appareil : même remplacement ici. Refusé pendant qu'il joue, on réessaie après.
 function adopt(t,infos){
  const y=yt.find(x=>x.id===infos.orig.id);if(y&&cur===y)return false;
@@ -851,10 +947,9 @@ function adopt(t,infos){
 }
 async function getFile(f){
  const {infos}=f;if(infos.orig&&cur?.id===infos.orig.id)return false;
- const bits=[];for(let k=0;k<f.taille;k+=PART)bits.push(from64((await ask('lire',{id:f.id,debut:k})).morceau));
- const file=new File(bits,infos.name,{type:f.mime});if(file.size!==f.taille)throw new Error('fichier mal reçu');
+ const file=await bytesOf(f);
  if(files.some(x=>x.key===infos.key))return true;
- const t={key:infos.key,name:infos.name,file,at:infos.at,drive:f.id};t.tag={...(await readTag(file)),...infos.tag};
+ const t={key:infos.key,name:infos.name,file,at:infos.at,drive:f.id,rev:infos.rev,engraved:infos.engraved};t.tag={...(await readTag(file)),...infos.tag};
  if(infos.orig&&!adopt(t,infos))return false;
  files.push(t);await saveFile(t);draw();return true;
 }
@@ -866,6 +961,10 @@ async function syncFiles(){
   const t=files.find(x=>x.key===k);if(!t)continue;
   if(t.drive!==f.id){t.drive=f.id;if(t.orig&&!f.infos.orig)t.dirty=true;await saveFile(t)}
   if(f.infos.orig&&!t.orig&&!t.dirty){if(adopt(t,f.infos)){await saveFile(t);draw()}else later++}
+  const theirs=f.infos.rev||0,ours=t.rev||0; // contenu réécrit (étiquettes) : la version la plus récente remplace l'autre
+  if(theirs!==ours&&navigator.connection?.type==='cellular'){later++;continue}
+  if(ours>theirs){t.drive=f.id;await sendFile(t);continue}
+  if(theirs>ours){const file=await bytesOf(f),g=await readTag(file);t.file=file;t.rev=theirs;t.engraved=f.infos.engraved;if(g.pic)t.tag={...t.tag,pic:g.pic};await saveFile(t);draw()}
   if(t.dirty){await ask('infos',{id:t.drive,infos:infosOf(t)});t.dirty=false;await saveFile(t)}
  }
  const up=files.filter(t=>!t.drive&&!live_.has(t.key)),down=[...live_.values()].filter(f=>!files.some(t=>t.key===f.infos.key)),n=up.length+down.length;
@@ -1051,7 +1150,7 @@ $('mix').onclick=$('mix2').onclick=()=>{
 let picked=null;
 function sheet(t){
  picked=t;$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t)+' • '+noteText(t);art(t,$('sart'));
- $('sswap').hidden=!t.id;$('snext').hidden=!!t.no;$('sback').hidden=t.no!=='err';$('sshare').hidden=$('smusic').hidden=!t.id;$('sartist').hidden=!artistKey(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
+ $('sswap').hidden=!t.id;$('ssave').hidden=!t.file;$('sdel').lastChild.data=t.file&&originals(t).length?'Supprimer du lecteur et de l’appareil':'Retirer du lecteur';$('snext').hidden=!!t.no;$('sback').hidden=t.no!=='err';$('sshare').hidden=$('smusic').hidden=!t.id;$('sartist').hidden=!artistKey(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
  show('sheet');
 }
 for(const id of ['sheet','sortsheet','fileq'])$(id).onclick=e=>{if(e.target===$(id))back()};
@@ -1068,7 +1167,17 @@ function openMusic(t){
 }
 $('smusic').onclick=async()=>{await back();openMusic(picked)};
 function dropYt(t){yt=yt.filter(x=>x!==t);unqueue(t);set('yt-tracks',JSON.stringify(yt));draw()}
-$('sdel').onclick=async()=>{await back();picked.file?remove(picked):dropYt(picked)};
+$('ssave').onclick=()=>{
+ const t=picked,p=parts(t),l=document.createElement('a'),ext=(t.file.name?.match(/\.\w+$/)||['.mp3'])[0];back();
+ l.href=URL.createObjectURL(t.file);l.download=[p.artist,p.title].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|]/g,'_')+ext;l.click();setTimeout(()=>URL.revokeObjectURL(l.href),6e4);say('Fichier enregistré dans Téléchargements.');
+};
+$('sdel').onclick=async()=>{
+ const t=picked;if(!t.file){await back();return dropYt(t)}
+ const has=originals(t).length>0;
+ if(has&&!t.drive&&!confirm('« '+parts(t).title+' » n’est pas encore copié dans ton Drive. Le supprimer pour de bon ?'))return;
+ const [done,failed]=has?await eraseOriginals(t):[0,0];await back();remove(t);drawWatch();
+ if(failed)say('Retiré du lecteur, mais Chrome n’a pas pu supprimer l’original.');else if(done)say(t.drive?'Supprimé du lecteur et de cet appareil. Copie gardée 30 jours dans la corbeille de Drive.':'Supprimé du lecteur et de cet appareil.');
+};
 $('sunlike').onclick=async()=>{
  await back();const t=picked;
  if(!linked())return say(NOLINK);
