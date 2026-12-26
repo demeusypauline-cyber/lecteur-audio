@@ -237,3 +237,64 @@ body.over #toast{bottom:calc(16px + var(--safe))}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 #hallow{margin:8px 0 12px;min-height:40px;padding:0 18px;font-size:14px}#hallow[hidden]{display:none}#wlist .set span,#dlist .set span{min-width:0;overflow-wrap:anywhere}#dlist{max-height:50vh;overflow:auto}#dok{display:flex;width:100%;margin-top:16px;background:var(--rose)}
+
+
+/* Mini-lecteur : pochette et commandes dans une même barre, sans superposition. */
+#mini.vid{
+  height:76px;
+  padding:0 8px;
+  gap:4px;
+  align-items:center;
+  border-radius:10px;
+}
+#mini.vid #open{
+  height:100%;
+  min-width:0;
+  flex:1 1 auto;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  overflow:hidden;
+}
+#mini.vid #mart{
+  position:static;
+  inset:auto;
+  display:block;
+  flex:0 0 64px;
+  width:64px;
+  height:64px;
+  border-radius:6px;
+  overflow:hidden;
+}
+#mini.vid #open .lbl{
+  min-width:0;
+  flex:1 1 auto;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  overflow:hidden;
+}
+#mini.vid #open .n,
+#mini.vid #open .s{
+  display:block;
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  line-height:1.35;
+}
+#mini.vid #mplay,
+#mini.vid #mnext{
+  position:relative;
+  flex:0 0 42px;
+  width:42px;
+  height:52px;
+  margin:0;
+}
+#mini.vid #rail{left:8px;right:8px;bottom:0}
+@media(min-width:600px){
+  #mini.vid{height:84px;padding:0 12px;gap:8px}
+  #mini.vid #mart{flex-basis:68px;width:68px;height:68px}
+  #mini.vid #open{gap:12px}
+  #mini.vid #mplay,
+  #mini.vid #mnext{flex-basis:48px;width:48px}
+}
