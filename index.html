@@ -108,7 +108,7 @@ li .t{min-width:0}
 .top .add{padding:0 18px}
 #sort{margin-left:auto;font-size:13px;padding:0 10px}
 #mix{width:52px;height:52px;flex:none;background:var(--rose);color:#2a0f1a}
-#count{margin:0 0 4px}
+#count{margin:2px 0 0;font-size:14px}
 li{content-visibility:auto;contain-intrinsic-size:auto 68px}
 li .x{flex:none;font-size:20px}
 #sheet{position:fixed;inset:0;z-index:8;background:#0009;display:flex;align-items:flex-end}
@@ -116,7 +116,7 @@ li .x{flex:none;font-size:20px}
 #sheet button{text-align:left;border-radius:8px}
 #stitle{font-weight:700;margin:4px 0 8px}
 </style></head><body><main>
-<div class="head"><h1>Ma musique</h1><button id="gear" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10v2H4zm12-2h2v2h2v2h-2v2h-2zM4 16h4v2H4zm6-2h2v2h8v2h-8v2h-2z"/></svg></button></div>
+<div class="head"><div><h1>Ma musique</h1><p id="count" class="small"></p></div><button id="gear" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10v2H4zm12-2h2v2h2v2h-2v2h-2zM4 16h4v2H4zm6-2h2v2h8v2h-8v2h-2z"/></svg></button></div>
 <div id="settings" hidden>
 <p>YouTube</p>
 <button id="sync" class="second wide">Actualiser mes titres aimés</button>
@@ -124,14 +124,13 @@ li .x{flex:none;font-size:20px}
 <form class="field" id="linkf"><input type="url" id="link" aria-label="Lien YouTube"><button class="main">Ajouter</button></form>
 <p>ID client OAuth Google</p>
 <div class="field"><input type="text" id="cid" aria-label="ID client OAuth" autocomplete="off"></div>
-<p>Version 15</p></div>
+<p>Version 16</p></div>
 <input type="search" id="q" placeholder="Rechercher un titre ou un auteur" aria-label="Rechercher">
 <div class="top">
  <label class="add">+ Fichiers<input type="file" id="files" accept="audio/*" multiple></label>
  <select id="sort" aria-label="Trier"><option value="recent">Récents</option><option value="title">Titre A-Z</option><option value="artist">Auteur A-Z</option></select>
  <button id="mix" aria-label="Lecture aléatoire"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
 </div>
-<p id="count" class="small"></p>
 <p id="msg" role="status" class="small"></p>
 <ul id="list"></ul>
 
