@@ -115,6 +115,7 @@ li .x{flex:none;font-size:20px}
 #sheet>div{width:100%;background:var(--card);border-radius:18px 18px 0 0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column}
 #sheet button{text-align:left;border-radius:8px}
 #stitle{font-weight:700;margin:4px 0 8px}
+.art,.np .cover{background:linear-gradient(145deg,#423e45,#000)}
 </style></head><body><main>
 <div class="head"><div><h1>Ma musique</h1><p id="count" class="small"></p></div><button id="gear" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10v2H4zm12-2h2v2h2v2h-2v2h-2zM4 16h4v2H4zm6-2h2v2h8v2h-8v2h-2z"/></svg></button></div>
 <div id="settings" hidden>
@@ -124,7 +125,7 @@ li .x{flex:none;font-size:20px}
 <form class="field" id="linkf"><input type="url" id="link" aria-label="Lien YouTube"><button class="main">Ajouter</button></form>
 <p>ID client OAuth Google</p>
 <div class="field"><input type="text" id="cid" aria-label="ID client OAuth" autocomplete="off"></div>
-<p>Version 16</p></div>
+<p>Version 17</p></div>
 <input type="search" id="q" placeholder="Rechercher un titre ou un auteur" aria-label="Rechercher">
 <div class="top">
  <label class="add">+ Fichiers<input type="file" id="files" accept="audio/*" multiple></label>
@@ -138,7 +139,7 @@ li .x{flex:none;font-size:20px}
 <div id="mini" class="mini" hidden><button id="open" class="open" aria-label="Ouvrir le morceau en cours"><span id="mart" class="art"></span><span class="lbl"><span id="mt" class="n mt"></span><span id="ms" class="s"></span></span></button><button id="mplay" aria-label="Lecture ou pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button><div id="bar" class="bar"></div></div>
 <div id="np" class="np" hidden><div>
 <button id="close" aria-label="Fermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.400 8.600 12 13.200l4.600-4.600L18 10l-6 6-6-6z"/></svg></button>
-<div class="cover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg></div>
+<div class="cover"></div>
 <div id="slot" hidden></div>
 <div id="now" class="title"></div>
 <div id="by"></div>

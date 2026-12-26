@@ -21,10 +21,9 @@ const found=()=>{const q=plain($('q').value.trim());return q?all().filter(t=>pla
 let upnext=[];
 
 function art(t,el=document.createElement('span')){
- el.className='art';el.textContent='';el.style.background='';
- if(t.thumb){const i=new Image();i.loading='lazy';i.src=t.id?'https://i.ytimg.com/vi/'+t.id+'/mqdefault.jpg':t.thumb;i.alt='';i.className='art';el.append(i);return el}
- let h=0;for(const c of t.name)h=(h*31+c.charCodeAt(0))%55;
- el.textContent=(t.name[0]||'♪').toUpperCase();el.style.background=`linear-gradient(145deg,hsl(${300+h} 55% 62%),hsl(${300+h} 50% 28%))`;return el;
+ el.className='art';el.textContent=''; // sans photo, il reste le carré noir dégradé
+ if(t.thumb){const i=new Image();i.loading='lazy';i.src=t.id?'https://i.ytimg.com/vi/'+t.id+'/mqdefault.jpg':t.thumb;i.alt='';i.className='art';i.onerror=()=>i.remove();el.append(i)}
+ return el;
 }
 // Deuxième ligne « Auteur • Durée ». Pour un fichier « Auteur - Titre », le nom est découpé.
 const parts=t=>{const m=!t.id&&t.name.match(/^(.+?) - (.+)$/);return m?{title:m[2],artist:m[1]}:{title:t.name,artist:t.artist||''}};
