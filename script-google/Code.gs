@@ -1,5 +1,6 @@
-// Relais entre le lecteur audio et mes J'aime YouTube.
-// Il sait seulement lire les J'aime, lire des durées, et mettre ou retirer un J'aime.
+// Relais entre le lecteur audio, mes J'aime YouTube et un dossier « Lecteur audio » de mon Drive.
+// YouTube : lire les J'aime et les durées, mettre ou retirer un J'aime.
+// Drive : seulement les fichiers créés par ce script (autorisation « drive.file »), pas le reste.
 
 // À lancer une seule fois : donne l'autorisation et affiche le code secret.
 function demarrer() {
@@ -7,6 +8,8 @@ function demarrer() {
   if (!p.getProperty('code')) p.setProperty('code', Utilities.getUuid());
   var r = YouTube.Videos.list('id', { myRating: 'like', maxResults: 1 });
   console.log('Tout va bien : ' + r.pageInfo.totalResults + ' titres aimés trouvés.');
+  dossier();
+  console.log('Dossier « Lecteur audio » prêt dans Drive.');
   console.log('Code secret : ' + p.getProperty('code'));
 }
 
@@ -30,6 +33,14 @@ function doPost(e) {
     else if (q.action === 'durees') r = durees(q.ids);
     else if (q.action === 'note') r = { note: YouTube.Videos.getRating(verifier(q.id)).items[0].rating };
     else if (q.action === 'noter') r = noter(q.id, q.note);
+    else if (q.action === 'synchro') r = synchro(q);
+    else if (q.action === 'lecture') r = lecture(q);
+    else if (q.action === 'fichiers') r = fichiers();
+    else if (q.action === 'ouvrir') r = ouvrir(q);
+    else if (q.action === 'envoyer') r = envoyer(q);
+    else if (q.action === 'infos') r = modifier(q.id, { description: JSON.stringify(q.infos) });
+    else if (q.action === 'supprimer') r = modifier(q.id, { trashed: true });
+    else if (q.action === 'lire') r = lire(q);
     else r = { erreur: 'demande inconnue' };
   } catch (x) {
     r = { erreur: String(x.message || x) };
@@ -95,4 +106,143 @@ function durees(ids) {
     });
   }
   return { durees: r, verticales: verticales, bloquees: bloquees };
+}
+
+// ---------- synchronisation par Drive ----------
+var API = 'https://www.googleapis.com/drive/v3/files', ENVOI = 'https://www.googleapis.com/upload/drive/v3/files';
+var MORCEAU = 3 * 1024 * 1024;
+
+function appel(url, o) {
+  o = o || {};
+  o.headers = o.headers || {};
+  o.headers.Authorization = 'Bearer ' + ScriptApp.getOAuthToken();
+  o.muteHttpExceptions = true;
+  o.followRedirects = false;
+  var r = UrlFetchApp.fetch(url, o), n = r.getResponseCode();
+  if (n >= 400) {
+    var e = new Error('Drive a refusé (' + n + ')');
+    e.numero = n;
+    throw e;
+  }
+  return r;
+}
+
+function lireJson(url, o) {
+  return JSON.parse(appel(url, o).getContentText());
+}
+
+function enJson(method, corps) {
+  return { method: method, contentType: 'application/json', payload: JSON.stringify(corps) };
+}
+
+function idDrive(id) {
+  if (!/^[\w-]{10,100}$/.test(id)) throw new Error('fichier invalide');
+  return id;
+}
+
+function appareil(id) {
+  if (!/^[a-z0-9]{8,20}$/.test(id)) throw new Error('appareil invalide');
+  return id;
+}
+
+// Dossier « Lecteur audio » : créé une fois, recréé s'il a été supprimé.
+function dossier() {
+  var p = PropertiesService.getScriptProperties(), id = p.getProperty('dossier');
+  if (id) {
+    try {
+      if (!lireJson(API + '/' + id + '?fields=trashed').trashed) return id;
+    } catch (x) {
+      if (x.numero !== 404) throw x;
+    }
+  }
+  id = lireJson(API + '?fields=id', enJson('post', { name: 'Lecteur audio', mimeType: 'application/vnd.google-apps.folder' })).id;
+  p.setProperty('dossier', id);
+  return id;
+}
+
+function lister(type, champs) {
+  var q = "'" + dossier() + "' in parents and appProperties has { key='type' and value='" + type + "' }", tout = [], page = '';
+  do {
+    var r = lireJson(API + '?pageSize=1000&fields=' + encodeURIComponent('nextPageToken,files(' + champs + ')') + '&q=' + encodeURIComponent(q) + (page ? '&pageToken=' + encodeURIComponent(page) : ''));
+    tout = tout.concat(r.files || []);
+    page = r.nextPageToken;
+  } while (page);
+  return tout;
+}
+
+// Chaque appareil écrit son propre fichier, et lit ceux des autres quand ils ont changé.
+function synchro(q) {
+  var moi = 'appareil-' + appareil(q.appareil) + '.json', autres = [], mien = null;
+  lister('donnees', 'id,name,version,trashed').forEach(function (f) {
+    if (f.trashed) return;
+    if (f.name === moi) mien = f.id;
+    else {
+      var id = f.name.slice(9, -5), a = { id: id, version: f.version };
+      if (!q.vus || q.vus[id] !== f.version) a.donnees = lireJson(API + '/' + f.id + '?alt=media');
+      autres.push(a);
+    }
+  });
+  if (q.donnees) {
+    if (!mien) mien = lireJson(API + '?fields=id', enJson('post', { name: moi, parents: [dossier()], mimeType: 'application/json', appProperties: { type: 'donnees' } })).id;
+    appel(ENVOI + '/' + mien + '?uploadType=media', enJson('patch', q.donnees));
+  }
+  return { autres: autres };
+}
+
+// Ce que joue chaque appareil. « prendre » demande à un autre appareil de s'arrêter.
+function lecture(q) {
+  var p = PropertiesService.getScriptProperties(), moi = appareil(q.appareil), t = Date.now(), r = { autres: [] };
+  if (q.etat) {
+    var s = JSON.stringify({ nom: String(q.nom).slice(0, 30), t: t, etat: q.etat });
+    if (s.length > 8500) {
+      q.etat.q = [];
+      s = JSON.stringify({ nom: String(q.nom).slice(0, 30), t: t, etat: q.etat });
+    }
+    p.setProperty('lecture_' + moi, s);
+  }
+  if (q.prendre) p.setProperty('arret_' + appareil(q.prendre), JSON.stringify({ t: t, nom: String(q.nom).slice(0, 30) }));
+  var tout = p.getProperties();
+  if (tout['arret_' + moi]) {
+    var a = JSON.parse(tout['arret_' + moi]);
+    p.deleteProperty('arret_' + moi);
+    if (t - a.t < 60000) r.arret = a.nom;
+  }
+  Object.keys(tout).forEach(function (k) {
+    if (k.indexOf('lecture_') !== 0 || k === 'lecture_' + moi) return;
+    var x = JSON.parse(tout[k]);
+    r.autres.push({ id: k.slice(8), nom: x.nom, age: (t - x.t) / 1000, etat: x.etat });
+  });
+  return r;
+}
+
+function fichiers() {
+  return { fichiers: lister('son', 'id,description,size,mimeType,trashed').map(function (f) {
+    return { id: f.id, infos: JSON.parse(f.description || '{}'), taille: Number(f.size), mime: f.mimeType, supprime: !!f.trashed };
+  }) };
+}
+
+function modifier(id, corps) {
+  appel(API + '/' + idDrive(id) + '?fields=id', enJson('patch', corps));
+  return { ok: true };
+}
+
+// Les fichiers passent par morceaux de 3 Mo.
+function ouvrir(q) {
+  var o = enJson('post', { name: q.infos.name, description: JSON.stringify(q.infos), parents: [dossier()], appProperties: { type: 'son' } });
+  o.headers = { 'X-Upload-Content-Type': q.mime || 'audio/mpeg', 'X-Upload-Content-Length': String(q.taille) };
+  var h = appel(ENVOI + '?uploadType=resumable&fields=id', o).getHeaders();
+  return { adresse: h.Location || h.location };
+}
+
+function envoyer(q) {
+  if (String(q.adresse).indexOf(ENVOI + '?') !== 0) throw new Error('adresse invalide');
+  var octets = Utilities.base64Decode(q.morceau), debut = Number(q.debut);
+  var r = appel(q.adresse, { method: 'put', contentType: 'application/octet-stream', payload: octets, headers: { 'Content-Range': 'bytes ' + debut + '-' + (debut + octets.length - 1) + '/' + Number(q.total) } });
+  return r.getResponseCode() === 308 ? {} : { id: JSON.parse(r.getContentText()).id };
+}
+
+function lire(q) {
+  var debut = Number(q.debut);
+  var r = appel(API + '/' + idDrive(q.id) + '?alt=media', { headers: { Range: 'bytes=' + debut + '-' + (debut + MORCEAU - 1) } });
+  return { morceau: Utilities.base64Encode(r.getContent()) };
 }
