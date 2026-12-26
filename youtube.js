@@ -22,6 +22,13 @@ function parse(text){
  return list||v?{list,v}:null;
 }
 window.parseYouTube=parse;
+$('share').onclick=async()=>{
+ const d=player&&player.getVideoData&&player.getVideoData();
+ if(!d||!d.video_id)return note('Lance d’abord un morceau.');
+ const url='https://music.youtube.com/watch?v='+d.video_id;
+ if(navigator.share){try{await navigator.share({title:d.title,url})}catch(e){if(e.name!=='AbortError')note('Partage impossible : '+url)}}
+ else{try{await navigator.clipboard.writeText(url);note('Lien copié.')}catch(e){note(url)}}
+};
 $('linkf').onsubmit=async e=>{
  e.preventDefault();const x=parse($('link').value);
  if(!x)return note('Ce lien n’est pas un lien YouTube.');
