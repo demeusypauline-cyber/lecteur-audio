@@ -43,12 +43,24 @@ const found=()=>{const q=plain($('q').value.trim());return q?all().filter(t=>pla
 // upnext : titres ajoutés à la main, lus en premier. atKey : où l'on en est dans la liste lancée.
 // mixed : l'ordre aléatoire, tiré d'avance pour pouvoir l'afficher ; mixFor : la liste qu'il mélange.
 let upnext=[],atKey='',mixed=[],mixFor=null;
+// Tirage au sort : la chance d'un titre est proportionnelle à sa place au classement (à égalité de points, même place).
+// Un titre mal classé garde toujours un minimum de chances.
+function tirage(rows){
+ const p=t=>points[t.key]||0,n=rows.length,by={};for(const t of rows)by[p(t)]=(by[p(t)]||0)+1;
+ const w={};let below=0;for(const k of Object.keys(by).map(Number).sort((a,b)=>a-b)){w[k]=Math.max(.125,(below+(by[k]+1)/2)/n);below+=by[k]}
+ return rows.map(t=>[t,-Math.log(1-Math.random())/w[p(t)]]).sort((x,y)=>x[1]-y[1]).map(x=>x[0]);
+}
+// Le classement vient de changer : les 10 prochains titres restent, la suite est retirée au sort.
+function remix(){
+ if(!on('shuf')||mixFor!==queue)return;
+ const k=mixed.findIndex(t=>t.key===atKey)+11;mixed=mixed.slice(0,k).concat(tirage(mixed.slice(k)));
+ if(layers.includes('fileq'))drawQueue();
+}
 function order(){
  if(!on('shuf'))return queue;
  if(mixFor!==queue){
   const first=queue.filter(t=>t.key===atKey).slice(0,1),rest=queue.filter(t=>t!==first[0]);
-  for(let i=rest.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[rest[i],rest[j]]=[rest[j],rest[i]]}
-  mixed=first.concat(rest);mixFor=queue;
+  mixed=first.concat(tirage(rest));mixFor=queue;
  }
  return mixed;
 }
@@ -193,7 +205,7 @@ async function openPage(kind,key){
  while(layers.length&&!TABS.includes(layers.at(-1))&&!(kind==='album'&&layers.at(-1)==='artist'))await back();
  pageKey[kind]=key;show(kind);$(kind).scrollTop=0;drawPages();ui();
 }
-const start=(rows,from)=>{const t=rows[on('shuf')?Math.floor(Math.random()*rows.length):0];setQueue(rows,from);load(t,true)};
+const start=(rows,from)=>{const t=on('shuf')?tirage(rows)[0]:rows[0];setQueue(rows,from);load(t,true)};
 
 // ---------- récap : écoutes faites dans cette appli, gardées sur cet appareil ----------
 // plays : { 'AAAA-MM': { t:{clé:[écoutes, secondes]}, h:[secondes par heure], d:{jour:secondes} } }
@@ -209,7 +221,7 @@ let content=0,posAt=0;
 const heardPart=()=>{const n=realLength();return n?content/n:0};
 function score(t,d){
  const p=parts(t);points[t.key]=(points[t.key]||0)+d;playNames[t.key]=[p.title,p.artist,albumOf(t),t.id||''];
- set('points',JSON.stringify(points));dirty=true;if(layers.includes('lib')&&libKind==='rank'){drawLib();mark()}
+ set('points',JSON.stringify(points));dirty=true;remix();if(layers.includes('lib')&&libKind==='rank'){drawLib();mark()}
 }
 const pts=n=>(n>0?'+':n<0?'−':'')+Math.abs(n)+' point'+(Math.abs(n)>1?'s':'');
 // « Suivant » demandé par Pauline (bouton, glissement, casque) ; la fin normale d'un titre ne passe pas par ici.
@@ -626,7 +638,7 @@ $('nmore').onclick=()=>cur&&sheet(cur);
 // Grand bouton : pause ou reprise s'il y a un titre en cours, sinon lecture de la liste.
 $('mix').onclick=$('mix2').onclick=()=>{
  if(cur&&queue.length)return toggle();
- const r=found();if(!r.length)return;setQueue(r,'Titres likés');load(r[on('shuf')?Math.floor(Math.random()*r.length):0],true);
+ const r=found();if(!r.length)return;setQueue(r,'Titres likés');load(on('shuf')?tirage(r)[0]:r[0],true);
 };
 let picked=null;
 function sheet(t){
