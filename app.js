@@ -294,7 +294,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)saveplays()
 // Écoutes de cet appareil et des autres, additionnées. Un titre remplacé par un fichier garde partout son nom YouTube.
 let others=json('sync-autres',{});
 const toShared=()=>{const m=new Map(files.filter(t=>t.orig).map(t=>[t.key,t.orig.key]));return k=>m.get(k)||k};
-const toLocal=()=>{const m=new Map(files.filter(t=>t.orig).flatMap(t=>[t.orig,...(t.more||[])].map(y=>[y.key,t.key])));return k=>m.get(k)||k};
+const toLocal=()=>{const m=new Map(files.filter(t=>t.orig).map(t=>[t.orig.key,t.key]));return k=>m.get(k)||k};
 function addPlays(into,from,key){
  for(const [m,M] of Object.entries(from)){
   const I=into[m]||={t:{},h:Array(24).fill(0),d:{},j:{}};I.j||={};
@@ -666,8 +666,8 @@ $('files').onchange=e=>{
  e.target.value='';draw();measure();syncSoon();
 };
 // Un titre en remplace un autre : note, écoutes, date d'ajout et place dans la file passent de l'un à l'autre.
-function moveTo(from,to,keep){ // keep : la note de départ est celle du titre d'arrivée
- const o=from.key,n=to.key,votes=mult[keep?o:n]??1,rated=o in notes||n in notes&&keep||votes!==1,note=+(noteOf(keep?to:from)*votes).toPrecision(12),plain_=unrated[keep?n:o],both=+((mult[o]??1)*(mult[n]??1)).toPrecision(12);
+function moveTo(from,to){
+ const o=from.key,n=to.key,votes=mult[n]??1,rated=o in notes||votes!==1,note=+(noteOf(from)*votes).toPrecision(12),plain_=unrated[o],both=+((mult[o]??1)*(mult[n]??1)).toPrecision(12);
  for(const m of [notes,unrated,mult]){delete m[n];delete m[o]}
  if(rated)notes[n]=note;else if(plain_!==undefined)unrated[n]=plain_;if(both!==1)mult[n]=both;
  for(const M of Object.values(plays)){const x=M.t[o];if(x){const y=M.t[n]||[0,0];M.t[n]=[y[0]+x[0],y[1]+x[1]];delete M.t[o]}for(const D of Object.values(M.j||{}))if(D[o]){D[n]=+((D[n]||0)+D[o]).toFixed(2);delete D[o]}}
@@ -678,7 +678,30 @@ function moveTo(from,to,keep){ // keep : la note de départ est celle du titre d
  queue=(queue.includes(from)?queue.filter(t=>t!==to):queue).map(swap);mixed=mixed.map(swap);upnext=upnext.map(swap);if(same)mixFor=queue;
  if(atKey===o)atKey=n;
 }
-const ytKept=()=>new Set(files.flatMap(t=>t.orig?[t.orig.id,...(t.more||[]).map(y=>y.id)]:[])); // titres YouTube remplacés par un fichier
+// Avant une fusion, on note la part du titre YouTube : à la séparation, chacun retrouve la sienne.
+// Ce qui a été écouté depuis la fusion reste au fichier, puisque c'est lui qui jouait.
+const parts_=json('fusions',{}),zero=()=>Object.values(unrated)[0]||100;
+const votesOf=k=>Object.values(json('sync-mult',{})).reduce((n,x)=>n*(x[k]??1),mult[k]??1);
+function remember(y,t){
+ const o=y.key,p={};
+ for(const [m,M] of Object.entries(plays)){const j={};for(const [d,D] of Object.entries(M.j||{}))if(D[o])j[d]=D[o];if(M.t[o])p[m]={t:[...M.t[o]],j}}
+ parts_[t.key]={o,p,m:mult[o]??1,ry:noteOf(y)/votesOf(o)/zero(),rt:noteOf(t)/votesOf(t.key)/zero()};set('fusions',JSON.stringify(parts_));
+}
+const forget=t=>{delete parts_[t.key];set('fusions',JSON.stringify(parts_))};
+function giveBack(t,y){
+ const s=parts_[t.key],o=y.key,k=t.key;moveTo(t,y);if(!s||s.o!==o)return;
+ for(const [m,M] of Object.entries(plays)){
+  const all_=M.t[o],own=s.p[m]?.t||[0,0];if(!all_)continue;
+  const mine=[Math.min(own[0],all_[0]),Math.min(own[1],all_[1])],rest=[all_[0]-mine[0],all_[1]-mine[1]];
+  if(mine[0]||mine[1])M.t[o]=mine;else delete M.t[o];if(rest[0]||rest[1]>.5)M.t[k]=rest;
+  for(const [d,D] of Object.entries(M.j||{}))if(D[o]){const a=Math.min(D[o],s.p[m]?.j[d]||0),b=+(D[o]-a).toFixed(2);if(a)D[o]=a;else delete D[o];if(b>.5)D[k]=b}
+ }
+ if(Object.values(plays).some(M=>M.t[k])){const p=parts(t);playNames[k]=[p.title,p.artist,albumOf(t),'']}
+ const both=mult[o]??1,ref=zero(),rest=+(both/s.m).toPrecision(12);delete mult[o];if(s.m!==1)mult[o]=s.m;if(Math.abs(rest-1)>1e-9)mult[k]=rest;
+ for(const [x,q] of [[o,s.ry],[k,s.rt]]){const v=votesOf(x),n=+(ref*q*v).toPrecision(12);delete notes[x];delete unrated[x];if(Math.abs(v-1)>1e-9)notes[x]=n;else if(Math.abs(n-100)>1e-6)unrated[x]=n}
+ forget(t);recenter();for(const [n,v] of [['notes',notes],['unrated',unrated],['mult',mult]])set(n,JSON.stringify(v));dirty=true;saveplays();
+}
+const ytKept=()=>new Set(files.map(t=>t.orig?.id).filter(Boolean)); // titres YouTube remplacés par un fichier
 let swapOut=null,swapOn=false;
 async function replaceBy(y,f,mine){
  const key=mine?.key||f.name+'|'+f.size,known=mine||files.find(x=>x.key===key);
@@ -689,7 +712,7 @@ async function replaceBy(y,f,mine){
  t.was={title:own.title||'',artist:own.artist||'',album:own.album||'',...(own.pic&&{pic:own.pic})}; // infos d'origine, rendues si on annule
  t.tag={title:p.title,artist:p.artist||own.artist||'',album:albumOf(y)||own.album||'',...(own.pic&&{pic:own.pic})};
  t.thumb=y.thumb;t.at=y.at||0;t.orig={...y};t.dirty=true;syncSoon();
- moveTo(y,t);if(!known)files.push(t);
+ remember(y,t);moveTo(y,t);if(!known)files.push(t);
  yt=yt.filter(x=>x!==y);set('yt-tracks',JSON.stringify(yt));
  if(db)try{const q=store('readwrite').put(t);q.transaction.onabort=()=>say('Pas assez de place : ce fichier ne sera pas gardé après fermeture.')}catch(x){say('Fichier non gardé après fermeture.')}
  if(cur===y){const k=[heard,content,counted,won],place_=atKey;if(at)set('pos:'+key,at);resume=true;load(t,swapOn);atKey=place_;[heard,content,counted,won]=k;posAt=at}
@@ -699,15 +722,13 @@ async function replaceBy(y,f,mine){
 // Le titre YouTube revient et le fichier reste, sous son propre nom. Ces deux-là ne seront plus rapprochés.
 async function unswap(t){
  const y=t.orig,old=t.file,g=t.was||{};if(!y)return;
- const next=t.more?.shift();t.solo=[...new Set([...(t.solo||[]),y.id])];moveTo(t,y);if(!t.more?.length)delete t.more;t.engraved=false;t.dirty=true;
- if(next){const p=parts(next);t.orig=next;t.thumb=next.thumb;t.at=next.at||0;t.tag={...t.tag,title:p.title,artist:p.artist,album:albumOf(next)}} // le titre fusionné suivant prend la place
- else{delete t.orig;delete t.thumb;delete t.was;t.tag=g;t.at=Date.now()}
+ t.solo=[...new Set([...(t.solo||[]),y.id])];t.engraved=false;t.dirty=true;
+ delete t.orig;delete t.thumb;delete t.was;t.tag=g;t.at=Date.now();giveBack(t,y);
  if(!yt.some(x=>x.id===y.id)){yt.unshift(y);set('yt-tracks',JSON.stringify(yt))}
  if(cur===t){$('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;atKey=y.key}
  draw();
  try{
-  await saveFile(t);if(next){engraveAll();syncSoon();return}
-  const write=t.rev&&kindOf(new Uint8Array(await old.slice(0,12).arrayBuffer()));
+  await saveFile(t);const write=t.rev&&kindOf(new Uint8Array(await old.slice(0,12).arrayBuffer()));
   if(write){
    const c=g.pic&&await square(g.pic).catch(()=>null),p=parts(t),file=new File([write(new Uint8Array(await old.arrayBuffer()),{title:p.title,artist:p.artist,album:g.album,pic:c?new Uint8Array(await c.blob.arrayBuffer()):null,side:c?.side})],old.name,{type:old.type,lastModified:Date.now()});
    if(await lengthOf(file)&&files.includes(t)&&t.file===old){t.file=file;t.rev=Date.now();await saveFile(t)}
@@ -716,27 +737,21 @@ async function unswap(t){
  syncSoon();
 }
 
-// Un deuxième titre YouTube (le clip, par exemple) rejoint un fichier qui en remplace déjà un : écoutes additionnées, une seule ligne.
-async function mergeMore(t,y){
- moveTo(y,t,true);t.more=[...(t.more||[]),{...y}];t.dirty=true;yt=yt.filter(x=>x!==y);set('yt-tracks',JSON.stringify(yt));
- await saveFile(t).catch(()=>{});syncSoon();
+// La version 69 pouvait réunir deux titres YouTube sous un même fichier : ils sont de nouveau à part.
+function unmore(){
+ const l=files.filter(t=>t.more);if(!l.length)return;
+ for(const t of l){for(const y of t.more)if(!yt.some(x=>x.id===y.id))yt.unshift(y);delete t.more;t.dirty=true;saveFile(t).catch(()=>{})}
+ set('yt-tracks',JSON.stringify(yt));
 }
-async function splitMore(t,y){
- t.more=t.more.filter(x=>x.id!==y.id);if(!t.more.length)delete t.more;t.solo=[...new Set([...(t.solo||[]),y.id])];t.dirty=true;
- if(!yt.some(x=>x.id===y.id)){yt.unshift(y);set('yt-tracks',JSON.stringify(yt))}
- draw();await saveFile(t).catch(()=>{});syncSoon();
-}
-const join=(y,t)=>t.orig?mergeMore(t,y):replaceBy(y,t.file,t);
 // Titres réunis sous une seule ligne, avec « Séparer » pour chacun.
 let fused=null;
 function openFused(t){fused=t;drawFused();show('fusesheet')}
 function drawFused(){
  const t=fused,line=(x,name,under,go)=>{const li=document.createElement('li'),d=document.createElement('div'),l=label_(x);l.children[0].textContent=name;l.children[1].textContent=under;d.className='t';d.append(art(x),l);li.append(d);
   if(go){const b=document.createElement('button');b.className='pill';b.textContent='Séparer';b.setAttribute('aria-label','Séparer '+name);b.onclick=go;li.append(b)}return li};
- const split=(y,go)=>async()=>{await go();if(t.orig)drawFused();else await back();say('« '+parts(y).title+' » est de nouveau à part.')};
+ const split=(y,go)=>async()=>{await go();await back();say('« '+parts(y).title+' » est de nouveau à part.')};
  $('flist').replaceChildren(line({key:t.key,name:t.name,tag:t.was},t.name,'Ton fichier'+(t.dur?' • '+fmt(t.dur):'')),
-  line(t.orig,parts(t.orig).title,'YouTube • '+sub(t.orig),split(t.orig,()=>unswap(t))),
-  ...(t.more||[]).map(y=>line(y,parts(y).title,'YouTube • '+sub(y),split(y,()=>splitMore(t,y)))));
+  line(t.orig,parts(t.orig).title,'YouTube • '+sub(t.orig),split(t.orig,()=>unswap(t))));
 }
 
 // ---------- remplacement automatique : un fichier du téléphone prend la place du même titre liké ----------
@@ -759,15 +774,15 @@ function twins(){
  const by=new Map(),out=[],taken=new Set();
  for(const y of yt)for(const x of readings(y)){const l=by.get(x.k)||by.set(x.k,[]).get(x.k);l.push([y,x.who])}
  for(const t of files){
-  if(!t.tag||t.dur===undefined)continue;const seen=new Map(),v=versions(t.name+' '+parts(t).title);
+  if(t.orig||!t.tag||t.dur===undefined)continue;const seen=new Map(),v=versions(t.name+' '+parts(t).title);
   for(const x of readings(t))for(const [y,who] of by.get(x.k)||[]){
    if(t.solo?.includes(y.id)||taken.has(y.id))continue;
    const gap=t.dur&&y.dur?Math.abs(t.dur-y.dur):null,ok=samePeople(x.who,who),like=versions(y.name)===v;
    const rank=ok&&like&&gap!==null&&gap<=3?0:ok&&like&&(gap===null||gap<=60)?1:ok&&gap!==null&&gap<=3?2:!x.who.length&&like&&gap!==null&&gap<=3?3:9;
-   if(rank<(t.orig?2:9)&&(!seen.has(y)||seen.get(y)[0]>rank))seen.set(y,[rank,gap??99]);
+   if(rank<9&&(!seen.has(y)||seen.get(y)[0]>rank))seen.set(y,[rank,gap??99]);
   }
   const best=[...seen].sort(([,p],[,q])=>p[0]-q[0]||p[1]-q[1])[0];
-  if(best){taken.add(best[0].id);out.push([t,best[0],best[1][0]===0])}
+  if(best){taken.add(best[0].id);out.push([t,best[0],best[1][0]===0&&!t.solo?.length])}
  }
  return out;
 }
@@ -775,7 +790,7 @@ let pairing=false,doubts=[];
 async function pairUp(){
  if(pairing||!db)return;pairing=true;let done=0,last;
  try{
-  for(let n=-1;n!==done;){n=done;for(const [t,y,sure] of twins())if(sure&&cur!==y&&cur!==t&&files.includes(t)&&yt.includes(y)){last=t;await join(y,t);done++}}
+  for(const [t,y,sure] of twins())if(sure&&cur!==y&&cur!==t&&files.includes(t)&&!t.orig&&yt.includes(y)){last=t;await replaceBy(y,t.file,t);done++}
   if(done){draw();say(done>1?done+' titres YouTube fusionnés avec tes fichiers.':'« '+parts(last).title+' » : ton fichier remplace le titre YouTube.');engraveAll()}
  }finally{pairing=false}
  drawDoubts();
@@ -791,7 +806,7 @@ $('hpair').onclick=()=>{drawDoubts();if(doubts.length)show('pairsheet')};
 const answer=yes=>async()=>{
  const x=doubts[0];if(!x)return back();const [t,y]=x;
  if(yes&&(cur===y||cur===t))return say('Ce titre est en cours : réponds quand il sera fini.');
- if(yes){await join(y,t);draw();engraveAll()}
+ if(yes){await replaceBy(y,t.file,t);draw();engraveAll()}
  else{t.solo=[...(t.solo||[]),y.id];t.dirty=true;await saveFile(t).catch(()=>{});syncSoon()}
  drawDoubts();if(!doubts.length)await back();if(yes)say('Titres fusionnés.');
 };
@@ -800,8 +815,7 @@ $('pyes').onclick=answer(true);$('pnot').onclick=answer(false);
 $('swapfile').onchange=e=>{const f=e.target.files[0],y=swapOut;e.target.value='';if(f&&y)replaceBy(y,f)};
 function remove(t,fromElsewhere){
  if(t.drive&&!fromElsewhere){set('sync-suppr',JSON.stringify([...json('sync-suppr',[]),t.drive]));syncSoon()}
- if(t.orig){const y=t.orig;if(!yt.some(x=>x.id===y.id)){moveTo(t,y);yt.unshift(y);set('yt-tracks',JSON.stringify(yt));say('Fichier retiré : le titre YouTube est revenu.')}}
- for(const y of t.more||[])if(!yt.some(x=>x.id===y.id)){yt.unshift(y);set('yt-tracks',JSON.stringify(yt))}
+ if(t.orig){const y=t.orig;if(!yt.some(x=>x.id===y.id)){moveTo(t,y);forget(t);yt.unshift(y);set('yt-tracks',JSON.stringify(yt));say('Fichier retiré : le titre YouTube est revenu.')}}
  if(db)try{store('readwrite').delete(t.key)}catch(e){}
  files=files.filter(x=>x!==t);unqueue(t);
  if(cur===t){a.pause();a.removeAttribute('src');a.load();cur=null;ui();if(layers.includes('np'))back()}
@@ -829,7 +843,7 @@ try{
  const r=indexedDB.open('lecteur',1);
  r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'key'});
  r.onsuccess=()=>{db=r.result;const q=store('readonly').getAll();q.onsuccess=()=>{
-  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));draw();restore();measure();syncAll();scan();setTimeout(engraveAll,5000)}};
+  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));unmore();draw();restore();measure();syncAll();scan();setTimeout(engraveAll,5000)}};
 }catch(e){say('Ce navigateur ne garde pas les fichiers.')}
 
 // ---------- compte YouTube ----------
@@ -1127,7 +1141,7 @@ async function syncStats(){
 }
 // --- fichiers : chacun n'est envoyé et reçu qu'une fois
 const saveFile=t=>new Promise((ok,ko)=>{const q=store('readwrite').put(t).transaction;q.oncomplete=ok;q.onabort=()=>ko(new Error('pas assez de place sur cet appareil'))});
-const infosOf=t=>({key:t.key,name:t.name,at:t.at||0,rev:t.rev,engraved:t.engraved,tag:t.tag?{title:t.tag.title,artist:t.tag.artist,album:t.tag.album}:undefined,thumb:t.orig?t.thumb:undefined,orig:t.orig,more:t.more,solo:t.solo,was:t.was&&{title:t.was.title,artist:t.was.artist,album:t.was.album}});
+const infosOf=t=>({key:t.key,name:t.name,at:t.at||0,rev:t.rev,engraved:t.engraved,tag:t.tag?{title:t.tag.title,artist:t.tag.artist,album:t.tag.album}:undefined,thumb:t.orig?t.thumb:undefined,orig:t.orig,solo:t.solo,was:t.was&&{title:t.was.title,artist:t.was.artist,album:t.was.album}});
 const PART=3*1024*1024;
 const to64=blob=>new Promise((ok,ko)=>{const f=new FileReader();f.onload=()=>ok(f.result.slice(f.result.indexOf(',')+1));f.onerror=ko;f.readAsDataURL(blob)});
 const from64=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
@@ -1143,7 +1157,7 @@ const bytesOf=async f=>{const bits=[];for(let k=0;k<f.taille;k+=PART)bits.push(f
 function adopt(t,infos){
  const y=yt.find(x=>x.id===infos.orig.id);if(y&&cur===y)return false;
  t.was=infos.was;t.tag={...infos.tag,...(t.tag?.pic&&{pic:t.tag.pic})};t.thumb=infos.thumb;t.at=infos.at;t.orig=infos.orig;
- moveTo(y||infos.orig,t);if(y){yt=yt.filter(x=>x!==y);set('yt-tracks',JSON.stringify(yt))}
+ remember(y||infos.orig,t);moveTo(y||infos.orig,t);if(y){yt=yt.filter(x=>x!==y);set('yt-tracks',JSON.stringify(yt))}
  return true;
 }
 async function getFile(f){
@@ -1164,12 +1178,7 @@ async function syncFiles(){
   if(f.infos.orig&&!t.orig&&!t.dirty){if(adopt(t,f.infos)){await saveFile(t);draw()}else later++}
   if(!t.dirty&&f.infos.solo){ // « Non » ou annulation faits sur un autre appareil
    for(let k=0;k<9&&t.orig&&f.infos.orig?.id!==t.orig.id&&f.infos.solo.includes(t.orig.id);k++){await unswap(t);t.rev=0;t.dirty=false}
-   for(const y of t.more||[])if(f.infos.solo.includes(y.id)){await splitMore(t,y);t.dirty=false}
    if(String(t.solo||'')!==String(f.infos.solo)){t.solo=f.infos.solo;await saveFile(t);drawDoubts()}
-  }
-  if(!t.dirty&&t.orig&&f.infos.orig?.id===t.orig.id)for(const o of f.infos.more||[])if(!t.more?.some(x=>x.id===o.id)&&!t.solo?.includes(o.id)){
-   const y=yt.find(x=>x.id===o.id);if(y&&cur===y){later++;continue}
-   await mergeMore(t,y||o);t.dirty=false;await saveFile(t);draw();
   }
   const theirs=f.infos.rev||0,ours=t.rev||0; // contenu réécrit (étiquettes) : la version la plus récente remplace l'autre
   if(theirs!==ours&&navigator.connection?.type==='cellular'){later++;continue}
