@@ -61,9 +61,9 @@ let player=null,ready=null,token=null;
 const script=src=>new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>{s.remove();ko()};document.head.append(s)});
 function getPlayer(){
  return ready||(ready=new Promise((ok,ko)=>{
-  window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{playsinline:1,rel:0,controls:0},
+  window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{playsinline:1,rel:0,controls:0,iv_load_policy:3},
    events:{onReady:()=>ok(player),
-    onStateChange:e=>{if(!cur?.id)return;if(e.data===1){a.pause();player.setPlaybackRate?.(+$('rate').value)}if(e.data===0)ended();ui()},
+    onStateChange:e=>{if(!cur?.id)return;if(e.data===1){player.unloadModule?.('captions');a.pause();player.setPlaybackRate?.(+$('rate').value)}if(e.data===0)ended();ui()},
     onError:()=>say('Ce titre refuse la lecture hors de YouTube.')}})};
   script('https://www.youtube.com/iframe_api').catch(()=>{ready=null;say('Pas de connexion internet : seuls tes fichiers peuvent être lus.');ko()});
  }));
@@ -293,3 +293,4 @@ $('linkf').onsubmit=async e=>{
  $('link').value='';draw();say('Ajouté à ta musique.');
 };
 draw();restore();
+if(yt.length)getPlayer().catch(()=>{}); // prêt avant le premier toucher, pour démarrer tout de suite
