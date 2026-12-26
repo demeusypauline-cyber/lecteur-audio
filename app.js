@@ -320,13 +320,13 @@ function drawRecap(){
   const best=songs.filter(s=>!s.t.gone).slice(0,50).map(s=>s.t),name='Mes titres les plus écoutés';
   $('rplay').onclick=()=>{if(best.length)start(best,name)};
   $('rsongs').replaceChildren(...songs.slice(0,10).map(s=>{const li=item(s.t,parts(s.t).title,[parts(s.t).artist,spent(s.sec)].filter(Boolean).join(' • '),s.t.gone?null:()=>{setQueue(best,name);load(s.t,true)});li.dataset.key=s.t.key;return li}));
-  $('rartists').replaceChildren(...artists.slice(0,5).map(g=>item(g.t,parts(g.t).artist,spent(g.sec),()=>openPage('artist',g.k),true)));
+  $('rartists').replaceChildren(...artists.slice(0,10).map(g=>item(g.t,parts(g.t).artist,spent(g.sec),()=>openPage('artist',g.k),true)));
   $('ralb').hidden=!albums.length;
-  $('ralbums').replaceChildren(...albums.slice(0,5).map(g=>item(g.t,albumOf(g.t),parts(g.t).artist+' • '+spent(g.sec),()=>openPage('album',g.k))));
+  $('ralbums').replaceChildren(...albums.slice(0,10).map(g=>item(g.t,albumOf(g.t),parts(g.t).artist+' • '+spent(g.sec),()=>openPage('album',g.k))));
  }
- const many_=groups('artist').sort((x,y)=>y.list.length-x.list.length).slice(0,5),music=[...lib.values()].reduce((x,t)=>x+(t.dur||0),0);
+ const many_=groups('artist').sort((x,y)=>y.list.length-x.list.length).slice(0,5),mine=files.concat(live()),music=mine.reduce((x,t)=>x+(t.dur||0),0);
  $('rliked').hidden=!many_.length;
- $('rltext').textContent=many(lib.size,'titre')+(music?', soit '+spent(music)+' de musique':'');
+ $('rltext').textContent=many(mine.length,'titre')+(music?', soit '+spent(music)+' de musique':'');
  $('rlist').replaceChildren(...many_.map(g=>item(face(g),g.name,many(g.list.length,'titre'),()=>openPage('artist',g.key),true)));
 }
 for(const b of $('recap').querySelectorAll('.chips button'))b.onclick=()=>{span=b.dataset.span;set('span',span);drawRecap();mark()};

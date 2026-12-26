@@ -209,7 +209,7 @@ h1{font-size:48px;margin-top:56px}#count{font-size:15px}
 }
 /* à l'horizontale : pochette à gauche, commandes à droite */
 /* récap : 1 à 5 à gauche, 6 à 10 à droite */
-@media(min-width:600px){#rsongs{display:grid;grid-auto-flow:column;grid-template:repeat(5,auto)/repeat(2,minmax(0,1fr));column-gap:24px}#rsongs li{min-width:0}}
+@media(min-width:600px){#rsongs,#rartists,#ralbums{display:grid;grid-auto-flow:column;grid-template:repeat(5,auto)/repeat(2,minmax(0,1fr));column-gap:24px}#rsongs li,#rartists li,#ralbums li{min-width:0}}
 @media(min-width:600px) and (orientation:landscape){
 #np>div{max-width:1400px;height:100%;min-height:380px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto 1fr repeat(5,auto) 1fr;column-gap:clamp(32px,5vw,72px)}
 #np .topbar{grid-column:1/3}
