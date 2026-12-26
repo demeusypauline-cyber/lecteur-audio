@@ -170,9 +170,9 @@ function drawLib(){
 }
 function drawRank(){
  const q=plain($('lq').value.trim()),plays_=k=>Object.values(plays).reduce((x,M)=>x+(M.t[k]?.[1]||0),0);
- const l=files.concat(yt).filter(t=>t.key in points).map(t=>[t,points[t.key],plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
+ const l=files.concat(yt).filter(t=>t.key in notes).map(t=>[t,noteOf(t),plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
  const order=l.map(x=>x[0]),shown=l.map((x,i)=>[...x,i+1]).filter(([t])=>!q||plain(parts(t).title+' '+parts(t).artist).includes(q));
- $('lcount').textContent=many(l.length,'titre')+' noté'+(l.length>1?'s':'')+' • note × 2 si tu écoutes 80 %, ÷ 2 si tu passes avant 30 %';
+ $('lcount').textContent=many(l.length,'titre')+' noté'+(l.length>1?'s':'')+' • +20 % si tu écoutes 80 %, −20 % si tu passes avant 30 %';
  $('llist').replaceChildren(...shown.map(([t,n,,place])=>{const li=row(t,order,'Classement');li.style.counterSet='r '+place;li.querySelector('.s').textContent=[parts(t).artist,noteText(t)].filter(Boolean).join(' • ');return li}));
  $('lplay').hidden=!l.length;$('lplay').onclick=()=>start(order,'Classement');
  $('lempty').hidden=shown.length>0;$('lsync').hidden=true;
@@ -207,21 +207,24 @@ const start=(rows,from)=>{const t=on('shuf')?tirage(rows)[0]:rows[0];setQueue(ro
 const plays=json('plays',{}),playNames=json('plays-noms',{});
 let heard=0,counted=false,tickAt=0,wasOn=false,dirty=false,span=get('span')||'month';
 const two=n=>String(n).padStart(2,'0'),monthOf=d=>d.getFullYear()+'-'+two(d.getMonth()+1),dayOf=d=>monthOf(d)+'-'+two(d.getDate());
-// Note : 100 au départ, doublée quand 80 % du titre a été écouté, divisée par 2 quand on le passe avant 30 %. Une fois par lecture.
-// « points » garde le nombre de doublements, entre −3 et 3 : la note va de 12,5 à 800.
-const LIMIT=3,limit=n=>Math.max(-LIMIT,Math.min(LIMIT,n)),points=json('points',{});let won=false;
-for(const k in points)points[k]=limit(points[k]);
-const noteOf=t=>100*2**(points[t.key]||0);
+// Note : 100 au départ, +20 % quand 80 % du titre a été écouté, −20 % quand on le passe avant 30 %. Une fois par lecture, sans limite.
+const notes=json('notes',{});let won=false;
+const change=(n,d)=>+(n*(d>0?1.2:.8)).toPrecision(12);
+if(get('notes')===null){ // anciens points, convertis une seule fois
+ const old=json('points',{});for(const k in old){notes[k]=100;for(let i=Math.abs(old[k]);i>0;i--)notes[k]=change(notes[k],old[k])}
+ set('notes',JSON.stringify(notes));
+}
+const noteOf=t=>notes[t.key]??100;
 // Durée connue du titre d'abord : pendant une pub, le lecteur peut donner celle de la pub.
 const realLength=()=>cur?.dur||length()||0;
 const inAd=()=>!!cur?.id&&!!cur.dur&&length()>0&&Math.abs(length()-cur.dur)>3;
 let content=0,posAt=0;
 const heardPart=()=>{const n=realLength();return n?content/n:0};
 function score(t,d){
- const p=parts(t);points[t.key]=limit((points[t.key]||0)+d);playNames[t.key]=[p.title,p.artist,albumOf(t),t.id||''];
- set('points',JSON.stringify(points));dirty=true;remix();if(layers.includes('lib')&&libKind==='rank'){drawLib();mark()}
+ const p=parts(t);notes[t.key]=change(noteOf(t),d);playNames[t.key]=[p.title,p.artist,albumOf(t),t.id||''];
+ set('notes',JSON.stringify(notes));dirty=true;remix();if(layers.includes('lib')&&libKind==='rank'){drawLib();mark()}
 }
-const noteText=t=>'Note '+noteOf(t).toLocaleString('fr');
+const noteText=t=>'Note '+noteOf(t).toLocaleString('fr',{maximumFractionDigits:noteOf(t)<10?1:0});
 // « Suivant » demandé par Pauline (bouton, glissement, casque) ; la fin normale d'un titre ne passe pas par ici.
 function skip(){
  const t=cur,n=realLength(),early=!won&&heard>0&&n&&heardPart()<.3&&time()/n<.3;
