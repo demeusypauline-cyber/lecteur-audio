@@ -1561,7 +1561,7 @@ function drawCounts(){
  for(const d of l){d[1]=new Set(d[1]?d[1].split(' '):[]);for(const k of d[1])if(sent.has(k)){d[1].delete(k);d[2]++}for(const k of d[1])n.set(k,(n.get(k)||0)+1)}
  const both=[...n.values()].filter(x=>x>1).length,out=[],line=(x,v)=>{const p=document.createElement('p'),b=document.createElement('b');p.textContent=x;b.textContent=v===null?'—':v.toLocaleString('fr');p.append(b);out.push(p)},head=x=>{const h=document.createElement('h3');h.textContent=x;out.push(h)};
  line('Titres dans ton Drive',drive===null?null:+drive);
- for(const [nom,w,ici] of l){head(nom);line('Uniquement dessus, pas encore dans le Drive',[...w].filter(k=>n.get(k)===1).length);line('Manquants par rapport au Drive',drive===null?null:Math.max(0,drive-ici))}
+ for(const [nom,w,ici] of l){head(nom);line('Uniquement dans cet appareil',[...w].filter(k=>n.get(k)===1).length);line('Manquants par rapport au Drive',drive===null?null:Math.max(0,drive-ici))}
  if(both){head('Sur plusieurs appareils');line('Pas encore dans le Drive',both)}
  if(l.length<2){const p=document.createElement('p');p.className='hint';p.textContent='Ton autre appareil apparaîtra ici après sa prochaine synchronisation avec cette version.';out.push(p)}
  box.replaceChildren(...out);
