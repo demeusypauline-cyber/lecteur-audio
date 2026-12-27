@@ -1839,6 +1839,8 @@ function artistRows(t){
  for(const n of l.slice(1).reverse()){const b=first.cloneNode(true);b.removeAttribute('id');b.className='sartist2';b.lastChild.data='Voir '+n;b.onclick=()=>openPage('artist',slug(n));first.after(b)}
 }
 $('sartist').onclick=()=>openPage('artist',artistKey(picked));
+// Nom de l'artiste dans le grand lecteur : un seul, sa page ; plusieurs, le menu pour choisir.
+$('by').onclick=()=>{if(!cur)return;const l=artistsOf(cur);if(l.length>1)sheet(cur);else if(l.length)openPage('artist',artistKey(cur))};
 $('salbum').onclick=()=>openPage('album',albumKey(picked));
 $('old').onclick=()=>$('sync').click();
 $('gear').onclick=()=>{drawTally();show('settings')};
