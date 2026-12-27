@@ -491,7 +491,7 @@ function lately(){
   for(let age=1;age<=FADE;age++)for(const [k,[,v]] of Object.entries(days.get(at-age)||{})){score[k]=(score[k]||0)+v;sec[k]=(sec[k]||0)+v}
   Object.keys(score).filter(k=>sec[k]>=30).sort((x,y)=>score[y]-score[x]).forEach((k,r)=>rank[k]=r+1);out.push({day:noon(at),rank,score});
  }
- const now=moment_();if(now.length)out.push({day:noon(n),rank:Object.fromEntries(now.map(([k],i)=>[k,i+1])),score:Object.fromEntries(now),live:true});
+ const now=moment_();if(now.length)out.push({day:noon(n),rank:Object.fromEntries(now.map(([k],i)=>[k,i+1])),score:Object.fromEntries(now)});
  return out;
 }
 // Classement en direct : même calcul que le graphique, avec aujourd'hui, refait pendant l'écoute.
@@ -532,7 +532,7 @@ function drawChart(){
  const svg=el('svg',{width:W,height:H,role:'img','aria-label':'Classement de '+names.map((n,i)=>n+', '+(i+1)).join(' ; ')});
 
  for(let r=1;r<=MAX;r++){el('line',{class:'grid',x1:x0,x2:x1,y1:y(r),y2:y(r)},svg);el('text',{x:x0-8,y:y(r)+4,'text-anchor':'end'},svg).textContent=r}
- if(hist.length>1)el('text',{x:x0,y:H-2},svg).textContent=day(hist[0].day);el('text',{x:x1,y:H-2,'text-anchor':'end'},svg).textContent='Aujourd’hui';
+ if(hist.length>1)el('text',{x:x0,y:H-2},svg).textContent=day(hist[0].day);el('text',{x:x1,y:H-2,'text-anchor':'end'},svg).textContent=day(hist.at(-1).day);
  el('rect',{x:0,y:0,width:W,height:ROW*MAX},el('clipPath',{id:'cclip'},svg)); // hors du top 5, la ligne passe sous le bord
  const cross=el('line',{class:'cross',y1:0,y2:ROW*MAX,visibility:'hidden'},svg);
  const lines=keys.map((k,i)=>{
@@ -546,7 +546,7 @@ function drawChart(){
  const light=()=>{for(const [k,g_,b] of lines){const off=!!chartPick&&chartPick!==k;g_.classList.toggle('dim',off);b.classList.toggle('dim',off);b.setAttribute('aria-pressed',chartPick===k)}};
  const read=n=>{
   const h=hist[n];cross.setAttribute('x1',x(n));cross.setAttribute('x2',x(n));cross.setAttribute('visibility','visible');
-  const head=document.createElement('p'),b=document.createElement('b');b.textContent=h.live?'Aujourd’hui, en direct':day(h.day,{weekday:'long',day:'numeric',month:'long'});head.append(b);
+  const head=document.createElement('p'),b=document.createElement('b');b.textContent=day(h.day,{weekday:'long',day:'numeric',month:'long'});head.append(b);
   $('cread').replaceChildren(head,...keys.map((k,i)=>[k,names[i],h.rank[k]]).sort((p,q)=>(p[2]||1e9)-(q[2]||1e9)).map(([k,name,r])=>{
    const p=document.createElement('p'),i=document.createElement('i'),v=document.createElement('b'),s=document.createElement('span');i.style.background=inkOf.get(k);
    v.textContent=r?'n° '+r:'—';s.textContent=name+(r?' • '+spent(h.score[k])+' en 7 jours':' • pas écouté');p.append(i,v,s);return p}));
