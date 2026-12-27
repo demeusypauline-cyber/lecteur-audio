@@ -565,7 +565,7 @@ function moved_(hist,k,r){
  e.classList.toggle('up',n>0);e.innerHTML='<svg aria-hidden="true"><use href="#i-'+(n>0?'up':'down')+'"/></svg>';e.append(Math.abs(n));e.setAttribute('aria-label',(n>0?'monte de ':'descend de ')+Math.abs(n));return e;
 }
 // Tablette : listes en deux colonnes, la première moitié à gauche.
-function halves(){for(const id of ['rsongs','rartists','ralbums','rlives','rlist']){$(id).style.setProperty('--n',Math.max(1,Math.ceil($(id).children.length/2)))}}
+function halves(){for(const id of ['rsongs','rartists','ralbums','rlives']){$(id).style.setProperty('--n',Math.max(1,Math.ceil($(id).children.length/2)))}}
 function drawRecap(){
  for(const b of $('recap').querySelectorAll('.chips button'))b.setAttribute('aria-pressed',b.dataset.span===span);
  const now=monthOf(new Date()),sum={},hours=Array(24).fill(0),inSpan=m=>!(span==='month'&&m!==now||span==='year'&&m.slice(0,4)!==now.slice(0,4));
@@ -597,10 +597,6 @@ function drawRecap(){
   $('ralb').hidden=!albums.length;
   $('ralbums').replaceChildren(...albums.slice(0,10).map(g=>item(g.t,albumOf(g.t),parts(g.t).artist+' • '+spent(g.sec),()=>openPage('album',g.k))));
  }
- const many_=groups('artist').sort((x,y)=>y.list.length-x.list.length).slice(0,5),mine=shown(),music=mine.reduce((x,t)=>x+(t.dur||0),0);
- $('rliked').hidden=!many_.length;
- $('rltext').textContent=many(mine.length,'titre')+(music?', soit '+spent(music)+' de musique':'');
- $('rlist').replaceChildren(...many_.map(g=>item(face(g),g.name,many(g.list.length,'titre'),()=>openPage('artist',g.key),true)));
  halves();
 }
 for(const b of $('recap').querySelectorAll('.chips button'))b.onclick=()=>{span=b.dataset.span;set('span',span);drawRecap();mark()};
