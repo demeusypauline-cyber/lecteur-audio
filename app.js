@@ -481,15 +481,17 @@ function turns(){
   out.set(dayNo(d),x)}
  return out;
 }
-let chart0=dayNo('2027-01-01'); // premier classement (choix de Pauline), calculé avec les 7 jours d'avant
+let chart0=dayNo('2027-01-01'); // premier classement (choix de Pauline), calculé avec toutes les écoutes d'avant, même au-delà d'une semaine
 const nextChart=()=>{const n=dayNo(dayOf(new Date()));return noon(n<chart0?chart0:n-(n-chart0)%EVERY+EVERY)};
 function lately(){
  const days=turns();
  const n=dayNo(dayOf(new Date())),out=[];if(!days.size)return out;const first=Math.min(...days.keys());
  for(let i=POINTS-1;i>=0;i--){
   const at=n-(n-chart0)%EVERY-i*EVERY,score={},sec={},rank={};if(at<=first||at<chart0||at>=n)continue;
-  for(let age=1;age<=FADE;age++)for(const [k,[,v]] of Object.entries(days.get(at-age)||{})){score[k]=(score[k]||0)+v;sec[k]=(sec[k]||0)+v}
-  Object.keys(score).filter(k=>sec[k]>=30).sort((x,y)=>score[y]-score[x]).forEach((k,r)=>rank[k]=r+1);out.push({day:noon(at),rank,score});
+  const all=at===chart0,add=(k,v)=>{score[k]=(score[k]||0)+v;sec[k]=(sec[k]||0)+v},month=noon(at).slice(0,7);
+  if(all)for(const [m,M] of Object.entries(allPlays()))if(m<month)for(const [k,[,v]] of Object.entries(M.t))add(k,v); // mois entiers d'avant
+  for(const [d,D] of days)if(d<at&&(all?noon(d).slice(0,7)===month:d>=at-FADE))for(const [k,[,v]] of Object.entries(D))add(k,v);
+  Object.keys(score).filter(k=>sec[k]>=30).sort((x,y)=>score[y]-score[x]).forEach((k,r)=>rank[k]=r+1);out.push({day:noon(at),rank,score,all});
  }
  const now=moment_();if(now.length)out.push({day:noon(n),rank:Object.fromEntries(now.map(([k],i)=>[k,i+1])),score:Object.fromEntries(now)});
  return out;
@@ -551,7 +553,7 @@ function drawChart(){
   const head=document.createElement('p'),b=document.createElement('b');b.textContent=day(h.day,{weekday:'long',day:'numeric',month:'long'});head.append(b);
   $('cread').replaceChildren(head,...keys.map((k,i)=>[k,names[i],h.rank[k]]).sort((p,q)=>(p[2]||1e9)-(q[2]||1e9)).map(([k,name,r])=>{
    const p=document.createElement('p'),i=document.createElement('i'),v=document.createElement('b'),s=document.createElement('span');i.style.background=inkOf.get(k);
-   v.textContent=r?'n° '+r:'—';s.textContent=name+(r?' • '+spent(h.score[k])+' en 7 jours':' • pas écouté');p.append(i,v,s);return p}));
+   v.textContent=r?'n° '+r:'—';s.textContent=name+(r?' • '+spent(h.score[k])+(h.all?' depuis le début':' en 7 jours'):' • pas écouté');p.append(i,v,s);return p}));
  };
  const at=e=>{const px=e.clientX-box.getBoundingClientRect().left;if(px<=x1+12)read(hist.reduce((b,_,n)=>Math.abs(x(n)-px)<Math.abs(x(b)-px)?n:b,0))};
  svg.onpointerdown=at;svg.onpointermove=at;svg.style.cssText='width:'+W+'px;height:'+H+'px';box.prepend(svg);light();
