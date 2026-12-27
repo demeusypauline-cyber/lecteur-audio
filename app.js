@@ -312,8 +312,12 @@ function drawNo(){
 }
 // Même note, sur deux périodes : « moyen » = réactions datées des 3 derniers mois (départ à 100), « long » = la note de toujours.
 const MONTHS3=91;let rankSpan=get('rank-span')||'long';
+// Les réactions ne sont toutes datées que depuis ce jour. Tant que les 3 mois remontent plus loin, ils couvrent toute la vie de l'appli
+// (née le 26 décembre 2026) : les deux classements sont donc le même.
+let datedFrom='2026-12-29';
 function midNote(){
  const n=dayNo(dayOf(new Date())),m={};
+ if(n-MONTHS3<dayNo(datedFrom))return noteOf;
  for(const [d,D] of turns())if(n-d>=0&&n-d<MONTHS3)for(const [k,[f,,s]] of Object.entries(D))m[k]=(m[k]??1)*1.2**f*.8**s;
  return t=>(under.get(t.key)||[]).reduce((x,u)=>x*(m[u.key]??1),100*(m[t.key]??1));
 }
