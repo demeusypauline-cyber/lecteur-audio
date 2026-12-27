@@ -468,10 +468,9 @@ function history_(sum,keep){
  });
  return out;
 }
-// Musiques du moment : écoutes complètes des 7 derniers jours (temps écouté ÷ durée du titre), pour qu'un titre long ne soit pas avantagé.
+// Musiques du moment : temps d'écoute des 7 derniers jours (choix de Pauline).
 // Le top 5 est refait tous les 3 jours, avec les journées terminées seulement.
 const FADE=7,EVERY=3,POINTS=11,noon=n=>new Date(n*864e5).toISOString().slice(0,10),dayNo=d=>Math.floor(Date.parse(d+'T12:00Z')/864e5);
-const times=n=>n>=1?Math.floor(n).toLocaleString('fr')+(n>=2?' écoutes':' écoute'):'Écouté en partie';
 // Écoutes entières de chaque jour. Avant la version 95 elles n'étaient pas notées : on les déduit du temps écouté (80 % de la durée = 1).
 // Les secondes ne servent qu'à départager.
 function turns(){
@@ -489,7 +488,7 @@ function lately(){
  const n=dayNo(dayOf(new Date())),out=[];if(!days.size||n<chart0)return out;const first=Math.min(...days.keys());
  for(let i=POINTS-1;i>=0;i--){
   const at=n-(n-chart0)%EVERY-i*EVERY,score={},sec={},rank={};if(at<=first||at<chart0)continue;
-  for(let age=1;age<=FADE;age++)for(const [k,[c,v]] of Object.entries(days.get(at-age)||{})){score[k]=(score[k]||0)+c+v/1e7;sec[k]=(sec[k]||0)+v}
+  for(let age=1;age<=FADE;age++)for(const [k,[,v]] of Object.entries(days.get(at-age)||{})){score[k]=(score[k]||0)+v;sec[k]=(sec[k]||0)+v}
   Object.keys(score).filter(k=>sec[k]>=30).sort((x,y)=>score[y]-score[x]).forEach((k,r)=>rank[k]=r+1);out.push({day:noon(at),rank,score});
  }
  return out;
@@ -497,7 +496,7 @@ function lately(){
 // Classement en direct : même calcul que le graphique, avec aujourd'hui, refait pendant l'écoute.
 function liveRank(){
  const score={},sec={},n=dayNo(dayOf(new Date()));
- for(const [d,D] of turns()){const age=n-d;if(age<0||age>=FADE)continue;for(const [k,[c,v]] of Object.entries(D)){score[k]=(score[k]||0)+c+v/1e7;sec[k]=(sec[k]||0)+v}}
+ for(const [d,D] of turns()){const age=n-d;if(age<0||age>=FADE)continue;for(const [k,[,v]] of Object.entries(D)){score[k]=(score[k]||0)+v;sec[k]=(sec[k]||0)+v}}
  return Object.keys(score).filter(k=>sec[k]>=30).sort((x,y)=>score[y]-score[x]).map(k=>[k,score[k]]);
 }
 let liveSig='',liveAll=false;
@@ -506,11 +505,11 @@ function drawLive(){
  if(liveAll){ // tous les titres : ceux de la semaine, puis les autres, les plus écoutés depuis le début d'abord
   const got=new Set(heard_.map(x=>x[0])),sum={};for(const M of Object.values(allPlays()))for(const [k,[,sec]] of Object.entries(M.t))sum[k]=(sum[k]||0)+sec;
   l=heard_.concat(shown().filter(t=>!got.has(t.key)).sort((x,y)=>(sum[y.key]||0)-(sum[x.key]||0)||cmp(parts(x).title,parts(y).title)).map(t=>[t.key,0]))}
- const all_=l.map(([k])=>by.get(k)),sig=liveAll+l.map(([k,v])=>k+(v&&times(v))).join();
+ const all_=l.map(([k])=>by.get(k)),sig=liveAll+l.map(([k,v])=>k+(v&&spent(v))).join();
  $('rlall').textContent=liveAll?'Voir le top 10':'Voir tous les titres';
  $('rlive').hidden=!full;if(sig===liveSig&&$('rlives').children.length===l.length)return;liveSig=sig;
  const nums=[]; // même nombre affiché : même numéro
- $('rlives').replaceChildren(...l.map(([k,v],i)=>{const t=by.get(k),li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,v?times(v)+' cette semaine':'Pas écouté cette semaine'].filter(Boolean).join(' • ');nums.push(i&&(v?times(v):0)===(l[i-1][1]?times(l[i-1][1]):0)?nums[i-1]:i+1);li.style.counterSet='r '+nums[i];
+ $('rlives').replaceChildren(...l.map(([k,v],i)=>{const t=by.get(k),li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,v?spent(v)+' cette semaine':'Pas écouté cette semaine'].filter(Boolean).join(' • ');nums.push(i&&(v?spent(v):0)===(l[i-1][1]?spent(l[i-1][1]):0)?nums[i-1]:i+1);li.style.counterSet='r '+nums[i];
   b.className='t';b.append(art(t),x);b.onclick=()=>{setQueue(all_,'Mes musiques du moment');load(t,true)};li.dataset.key=k;li.append(b);return li}));mark();
 }
 $('rlall').onclick=()=>{liveAll=!liveAll;drawLive();if(!liveAll)$('rlive').scrollIntoView()};
@@ -521,7 +520,7 @@ function drawChart(songOf){
  if(dayNo(dayOf(new Date()))<chart0){$('chint').textContent='Ton classement commence '+soon+', le temps d’avoir assez d’écoutes.';return}
  if(!hist.length){$('chint').textContent='Le graphique se remplit avec tes écoutes. Prochaine mise à jour : '+soon+'.';return}
  if(!top5.length){$('chint').textContent='Aucune écoute cette semaine-là. Prochaine mise à jour : '+soon+'.';return}
- $('chint').textContent='Tes titres les plus écoutés en entier sur 7 jours. Prochaine mise à jour : '+soon+'.';
+ $('chint').textContent='Tes titres écoutés le plus longtemps sur 7 jours. Prochaine mise à jour : '+soon+'.';
  const keys=top5.map(t=>t.key),names=top5.map(t=>parts(t).title);
  for(const k of [...inkOf.keys()])if(!keys.includes(k))inkOf.delete(k);
  for(const k of keys)if(!inkOf.has(k))inkOf.set(k,INKS.find(c=>![...inkOf.values()].includes(c)));
@@ -547,7 +546,7 @@ function drawChart(songOf){
   const head=document.createElement('p'),b=document.createElement('b');b.textContent=day(h.day,{weekday:'long',day:'numeric',month:'long'});head.append(b);
   $('cread').replaceChildren(head,...keys.map((k,i)=>[k,names[i],h.rank[k]]).sort((p,q)=>(p[2]||1e9)-(q[2]||1e9)).map(([k,name,r])=>{
    const p=document.createElement('p'),i=document.createElement('i'),v=document.createElement('b'),s=document.createElement('span');i.style.background=inkOf.get(k);
-   v.textContent=r?'n° '+r:'—';s.textContent=name+(r?' • '+times(h.score[k])+' en 7 jours':' • pas écouté');p.append(i,v,s);return p}));
+   v.textContent=r?'n° '+r:'—';s.textContent=name+(r?' • '+spent(h.score[k])+' en 7 jours':' • pas écouté');p.append(i,v,s);return p}));
  };
  const at=e=>{const px=e.clientX-box.getBoundingClientRect().left;if(px<=x1+12)read(Math.max(0,Math.min(hist.length-1,Math.round((px-x(0))/(x1-x(0)||1)*(hist.length-1)))))};
  svg.onpointerdown=at;svg.onpointermove=at;svg.style.cssText='width:'+W+'px;height:'+H+'px';box.prepend(svg);light();
