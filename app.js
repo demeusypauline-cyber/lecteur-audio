@@ -328,7 +328,7 @@ function drawRank(){
  const l=shown().map(t=>[t,note_(t),plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
  const order=l.map(x=>x[0]),places=[];l.forEach((x,i)=>places.push(i&&text(x[1])===text(l[i-1][1])?places[i-1]:i+1)); // même note affichée : même numéro (1, 1, 3)
  const seen_=l.map((x,i)=>[...x,places[i]]).filter(([t])=>!q||plain(parts(t).title+' '+parts(t).artist).includes(q));
- $('lcount').textContent=many(l.length,'titre')+' • +20 % si tu écoutes 80 %, −20 % si tu passes avant 30 %';
+ $('lcount').textContent=many(l.length,'titre')+' • en aléatoire : +20 % si tu écoutes 80 %, −20 % si tu passes avant 30 %';
  $('llist').replaceChildren(...seen_.map(([t,n,,place])=>{const li=row(t,order,'Classement');li.style.counterSet='r '+place;li.querySelector('.s').textContent=[parts(t).artist,text(n)].filter(Boolean).join(' • ');return li}));
  $('lplay').hidden=!l.length;$('lplay').onclick=()=>start(order,'Classement');
  $('lempty').hidden=seen_.length>0;$('lsync').hidden=true;
@@ -401,11 +401,15 @@ function score(t,d){
 const noteText=t=>'Note '+noteOf(t).toLocaleString('fr',{maximumFractionDigits:noteOf(t)<10?1:0});
 // « Suivant » demandé par Pauline (bouton, glissement, casque) ; la fin normale d'un titre ne passe pas par ici.
 // Tout est daté, jour par jour : j = secondes, f = écoutes entières (80 % ou plus, même si la fin est passée), s = passées avant 30 %, p = écoutées en partie.
-const DAILY=['j','f','s','p'];
+// n = titre lancé hors tirage au sort complet (sans aléatoire, ou en arrière-plan avec seulement les fichiers) : ni +20 % ni −20 % (choix de Pauline).
+const DAILY=['j','f','s','p','n'];
+let votes=false; // le titre en cours a-t-il le droit de changer sa note ? Décidé au moment où il est lancé.
+const fairPlay=()=>on('shuf')&&!(document.hidden&&get('yt-fond')==='non');
+function vote(t,L,d,may=votes){if(may){mark_(L,t.key);score(t,d)}else mark_('n',t.key)}
 function mark_(L,k){const d=new Date(),M=plays[monthOf(d)]||={t:{},h:Array(24).fill(0),d:{}},D=(M[L]||={})[dayOf(d)]||={};D[k]=(D[k]||0)+1;dirty=true}
 function skip(){
- const t=cur,n=realLength(),early=!won&&heard>0&&n&&heardPart()<.3&&time()/n<.3;
- if(step(1)&&early){mark_('s',t.key);score(t,-1)}
+ const t=cur,may=votes,n=realLength(),early=!won&&heard>0&&n&&heardPart()<.3&&time()/n<.3;
+ if(step(1)&&early)vote(t,'s',-1,may);
 }
 // Certaines pubs avancent sous la durée du morceau : on les reconnaît quand l'horloge retombe à zéro toute seule. Leur temps est retiré des écoutes.
 function wasAd(){
@@ -424,7 +428,7 @@ function listen(){
   x[1]+=dt;M.h[d.getHours()]+=dt;M.d[dayOf(d)]=(M.d[dayOf(d)]||0)+dt;
   {const D=(M.j||={})[dayOf(d)]||={};D[cur.key]=+((D[cur.key]||0)+dt).toFixed(2)} // secondes de chaque titre, jour par jour
  heard+=dt;dirty=true;
-  if(!won&&heardPart()>=.8){won=true;mark_('f',cur.key);score(cur,1)}
+  if(!won&&heardPart()>=.8){won=true;vote(cur,'f',1)}
   if(!counted&&heard>=Math.min(30,(realLength()||60)/2)){counted=true;x[0]++;playNames[cur.key]=[p.title,p.artist,albumOf(cur),cur.id||'']}
  }
  if(wasOn&&!isOn)saveplays();wasOn=isOn;
@@ -480,7 +484,7 @@ const FADE=7,EVERY=1,POINTS=31,noon=n=>new Date(n*864e5).toISOString().slice(0,1
 function turns(){
  const dur=new Map(files.concat(yt).map(t=>[t.key,t.dur])),out=new Map();
  for(const M of Object.values(allPlays()))for(const d of new Set([...Object.keys(M.j||{}),...Object.keys(M.s||{})])){const D=M.j?.[d]||{};
-  const x={};for(const [k,v] of Object.entries(D)){const n=dur.get(k)>20?dur.get(k):210,noted=['f','s','p'].some(L=>M[L]?.[d]?.[k]);x[k]=[noted?M.f?.[d]?.[k]||0:Math.floor(v/n+.2),v,0]}
+  const x={};for(const [k,v] of Object.entries(D)){const n=dur.get(k)>20?dur.get(k):210,noted=['f','s','p','n'].some(L=>M[L]?.[d]?.[k]);x[k]=[noted?M.f?.[d]?.[k]||0:Math.floor(v/n+.2),v,0]}
   for(const [k,v] of Object.entries(M.s?.[d]||{}))(x[k]||=[0,0,0])[2]=v;
   out.set(dayNo(d),x)}
  return out;
@@ -770,7 +774,7 @@ let startAt=0;
 async function load(t,go,at=0){
  startAt=at;retry=false;leave=0;bgTry=t.id&&go&&document.hidden?Date.now():0;
  if(cur&&!won&&heardPart()>=.3)mark_('p',cur.key);
- heard=content=posAt=0;counted=won=false;
+ heard=content=posAt=0;counted=won=false;votes=fairPlay();
  savePos();cur=t;atKey=t.key;say('');set('last',t.key);
  a.pause();if(player?.pauseVideo)player.pauseVideo();
  $('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;art(t,$('mart'));{const c=document.querySelector('.cover'),p=picOf(t)||(t.orig?'https://i.ytimg.com/vi/'+t.orig.id+'/mqdefault.jpg':'');c.textContent='';if(p){const i=new Image();i.alt='';i.onerror=orOwn(i,t);i.src=p;c.append(i)}}
@@ -939,8 +943,8 @@ async function replaceBy(y,f,mine){
  remember(y,t);moveTo(y,t);if(!known)files.push(t);
  yt=yt.filter(x=>x!==y);set('yt-tracks',JSON.stringify(yt));
  if(db)try{const q=store('readwrite').put(t);q.transaction.onabort=()=>say('Pas assez de place : ce fichier ne sera pas gardé après fermeture.')}catch(x){say('Fichier non gardé après fermeture.')}
- if(cur===y){const k=[heard,content,counted,won],place_=atKey;won=true; // même morceau : pas une nouvelle écoute
- if(at)set('pos:'+key,at);resume=true;load(t,swapOn);atKey=place_;[heard,content,counted,won]=k;posAt=at}
+ if(cur===y){const k=[heard,content,counted,won,votes],place_=atKey;won=true; // même morceau : pas une nouvelle écoute
+ if(at)set('pos:'+key,at);resume=true;load(t,swapOn);atKey=place_;[heard,content,counted,won,votes=votes]=k;posAt=at}
  t.engraved=false;if(mine)return;
  draw();measure();say('Titre remplacé par ton fichier. Tu as 60 jours pour les séparer.');
 }
@@ -1221,7 +1225,7 @@ function remove(t,fromElsewhere){
 let kept=json('session',null),keptQueue=null,retry=false;
 function keep(){
  if(!cur)return;const k=l=>l.map(t=>t.key);
- set('session',JSON.stringify({at:Date.now(),on:playing()||retry,key:cur.key,pos:inAd()?posAt:time()||startAt,atKey,q:k(queue),up:k(upnext),mix:mixFor===queue?k(mixed):null,mixAt,from:$('from').textContent,n:[heard,content,counted,won]}));
+ set('session',JSON.stringify({at:Date.now(),on:playing()||retry,key:cur.key,pos:inAd()?posAt:time()||startAt,atKey,q:k(queue),up:k(upnext),mix:mixFor===queue?k(mixed):null,mixAt,from:$('from').textContent,n:[heard,content,counted,won,votes]}));
 }
 addEventListener('pagehide',keep);document.addEventListener('visibilitychange',()=>{if(document.hidden)keep()});
 function keptLists(){
@@ -1233,7 +1237,7 @@ const restore=()=>{
  const t=all().find(t=>t.key===(kept?.key||get('last')));if(!t)return;
  if(kept?.key!==t.key||!kept.q?.length){kept=null;queue=all();resume=true;load(t,false);return}
  const go=kept.on&&Date.now()-kept.at<6e4&&performance.getEntriesByType('navigation')[0]?.type==='reload';
- keptLists();$('from').textContent=kept.from;resume=true;load(t,go,kept.pos||0);retry=go;atKey=kept.atKey;[heard,content,counted,won]=kept.n;posAt=kept.pos||0;
+ keptLists();$('from').textContent=kept.from;resume=true;load(t,go,kept.pos||0);retry=go;atKey=kept.atKey;[heard,content,counted,won,votes=votes]=kept.n;posAt=kept.pos||0;
 };
 try{
  const r=indexedDB.open('lecteur',1);
@@ -1706,7 +1710,7 @@ async function syncFiles(){
 // --- lecture en cours : reprise sur un autre appareil
 let sig_='',sentAt=0,offer=null,offerAt=0,refusedOffer=get('sync-refus')||'',lastPlay=+get('joue-at')||0,oldScript=false;
 function nowState(){
- const key=toShared();return {k:key(cur.key),t:parts(cur).title,a:parts(cur).artist,p:inAd()?posAt:time()||startAt,on:playing(),f:$('from').textContent,shuf:on('shuf'),v:+$('rate').value||1,h:[heard,content,counted,won],u:upnext.slice(0,20).map(t=>key(t.key)),q:coming().slice(0,40).map(t=>key(t.key))};
+ const key=toShared();return {k:key(cur.key),t:parts(cur).title,a:parts(cur).artist,p:inAd()?posAt:time()||startAt,on:playing(),f:$('from').textContent,shuf:on('shuf'),v:+$('rate').value||1,h:[heard,content,counted,won,votes],u:upnext.slice(0,20).map(t=>key(t.key)),q:coming().slice(0,40).map(t=>key(t.key))};
 }
 async function tellNow(extra){
  if(!script_()||oldScript)return;sentAt=Date.now();
@@ -1728,7 +1732,7 @@ $('hgo').onclick=()=>{
  if(on('shuf')!==e.shuf)flag('shuf',e.shuf);
  setQueue(list,e.f);if(t.file){set('pos:'+t.key,p);resume=true}load(t,true,p);upnext=l(e.u);
  if(e.shuf){mixed=[t,...next];mixAt=0;mixFor=queue}
- [heard,content,counted,won]=e.h;posAt=p;offer=null;drawOffer();lastPlay=Date.now();set('joue-at',lastPlay);tellNow({prendre:o.id});
+ [heard,content,counted,won,votes=votes]=e.h;posAt=p;offer=null;drawOffer();lastPlay=Date.now();set('joue-at',lastPlay);tellNow({prendre:o.id});
 };
 $('hno').onclick=()=>{refusedOffer=offer.id+offer.etat.k+Math.round(offer.etat.on?0:offer.etat.p);set('sync-refus',refusedOffer);drawOffer()};
 setInterval(()=>{
