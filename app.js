@@ -1410,8 +1410,17 @@ async function syncFiles(){
  const up=files.filter(t=>!t.drive&&!live_.has(t.key)),down=[...live_.values()].filter(f=>!files.some(t=>t.key===f.infos.key)),n=up.length+down.length;
  if(n&&navigator.connection?.type==='cellular')return many(n,'fichier')+' en attente du Wi-Fi';
  let i=0;
- for(const t of up){status('Envoi du fichier '+(++i)+' sur '+n+'…');await sendFile(t)}
- for(const f of down){status('Réception du fichier '+(++i)+' sur '+n+'…');if(!await getFile(f))later++}
+ // un fichier qui échoue est repris une fois, puis laissé pour plus tard sans bloquer les suivants ; trois échecs de suite : le réseau ou Google refuse, on arrête
+ let miss=0;
+ const one=async(text,f)=>{
+  i++;
+  for(const wait of [0,5000]){
+   if(wait)await new Promise(r=>setTimeout(r,wait));status(text+' du fichier '+i+' sur '+n+'…');
+   try{if(await f()===false)later++;miss=0;return}catch(e){if(wait){if(++miss>2||e.wrong||old_(e)||/pas assez de place/.test(e.message))throw e;later++}}
+  }
+ };
+ for(const t of up)await one('Envoi',()=>sendFile(t));
+ for(const f of down)await one('Réception',()=>getFile(f));
  if(down.length)measure();
  return later?many(later,'fichier')+' à la prochaine fois':'';
 }
