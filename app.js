@@ -779,10 +779,10 @@ function keepLinks(){
 }
 function tie(list,main){const at=Date.now();for(const t of list)for(const k of new Set([t.key,keyOf(t)]))if(t!==main||links[k])links[k]=t===main?{to:'',at}:{to:keyOf(main),at,since:links[k]?.to?links[k].since||firstDay:at}}
 // Réunit autant de titres qu'on veut. S'il y a un fichier et un titre YouTube, le fichier prend aussi ses infos et sa photo.
-async function joinAll(list){
+async function joinAll(list,quiet){
  const l=[...new Set(list.flatMap(groupOf))];let f=l.find(t=>t.orig)||l.find(t=>t.file);const y=l.find(t=>t.id);
- if(f&&!f.orig&&y&&cur!==y&&cur!==f){await replaceBy(y,f.file,f);l.splice(l.indexOf(y),1);delete links[y.key];engraveAll()}
- f||=list[0];if(l.length>1)tie(l,f);keepLinks();syncSoon();return f;
+ if(f&&!f.orig&&y&&cur!==y&&cur!==f){await replaceBy(y,f.file,f);l.splice(l.indexOf(y),1);delete links[y.key];if(!quiet)engraveAll()}
+ f||=list[0];if(l.length>1)tie(l,f);if(!quiet){keepLinks();syncSoon()}return f;
 }
 async function apart(t){ // t quitte son groupe, les autres restent ensemble
  const g=groupOf(t),rest=g.filter(x=>x!==t),at=Date.now();
@@ -833,7 +833,8 @@ const core=x=>bare(x).replace(/[([{][^)\]}]*[)\]}]/g,' ').replace(/\b(feat|ft|fe
 const people=x=>bare(x).split(/,|&|\/|;|\b(?:feat|ft|featuring|x|et|and|with|avec)\b\.?/).map(p=>p.replace(/[^\p{L}\p{N}]+/gu,' ').trim()).filter(p=>p.length>1);
 // Lectures possibles d'un nom : « Auteur - Titre » s'écrit dans les deux sens.
 function readings(t){
- const p=parts(t),name=t.file?p.title.replace(/^\d{1,3}\s*[-._)]+\s*/,''):p.title,l=[[name,p.artist]],m=name.match(/^(.+?)\s+[-–—|]\s+(.+)$/);
+ const p={...parts(t)},bare_=x=>t.file?x.replace(/^\d{1,3}\s*[-._)]+\s*/,''):x,name=bare_(p.title);p.artist=bare_(p.artist);const l=[[name,p.artist]],m=name.match(/^(.+?)\s+[-–—|]\s+(.+)$/);
+ if(t.file&&p.artist&&!t.tag?.title)l.push([p.artist,name]); // nom de fichier « Titre - Auteur »
  if(m)l.push([m[2],m[1]+', '+p.artist],[m[1],m[2]+', '+p.artist]);
  return l.map(([a,b])=>({k:core(a),who:people(b)})).filter(x=>x.k);
 }
@@ -855,12 +856,28 @@ function twins(){
  }
  return out;
 }
+// Tous les autres titres identiques, sans limite de nombre : fichiers en double, même morceau liké deux fois…
+// Un titre que Pauline a séparé n'est plus jamais réuni tout seul.
+function sameSets(){
+ const by=new Map(),sets=[],free=t=>!t.solo?.length&&links[t.key]?.to!==''&&links[keyOf(t)]?.to!=='';
+ for(const t of shown()){
+  if(!t.dur||t===cur||t.file&&!t.tag||!groupOf_(t).every(free))continue;const v=versions(t.name+' '+parts(t).title),rs=readings(t);let set_=null;
+  for(const x of rs)set_||=(by.get(x.k)||[]).find(g=>g.v===v&&Math.abs(g.dur-t.dur)<=3&&samePeople(x.who,g.who(x.k)));
+  if(set_){set_.list.push(t);continue}
+  const g={v,dur:t.dur,list:[t],who:k=>rs.filter(x=>x.k===k).flatMap(x=>x.who)};sets.push(g);
+  for(const k of new Set(rs.map(x=>x.k)))(by.get(k)||by.set(k,[]).get(k)).push(g);
+ }
+ return sets.filter(g=>g.list.length>1).map(g=>g.list);
+}
+const groupOf_=t=>[t,...(under.get(t.key)||[])]; // sans tout recalculer
 let pairing=false,doubts=[];
 async function pairUp(){
  if(pairing||!db)return;pairing=true;let done=0,last;
  try{
   for(const [t,y,sure] of twins())if(sure&&cur!==y&&cur!==t&&files.includes(t)&&!t.orig&&yt.includes(y)){last=t;await replaceBy(y,t.file,t);done++}
-  if(done){draw();say(done>1?done+' titres YouTube fusionnés avec tes fichiers.':'« '+parts(last).title+' » : ton fichier remplace le titre YouTube.');engraveAll()}
+  const sets=sameSets();for(const l of sets){last=await joinAll(l,true);done+=l.length-1}
+  if(sets.length){keepLinks();syncSoon()}
+  if(done){draw();say(done>1?done+' titres identiques réunis.':'« '+parts(last).title+' » : titres identiques réunis.');engraveAll()}
  }finally{pairing=false}
  drawDoubts();
 }
