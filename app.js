@@ -500,23 +500,19 @@ function liveRank(){
  for(const [d,D] of turns()){const age=n-d;if(age<0||age>=FADE)continue;for(const [k,[,v]] of Object.entries(D)){score[k]=(score[k]||0)+v;sec[k]=(sec[k]||0)+v}}
  return Object.keys(score).filter(k=>sec[k]>=30).sort((x,y)=>score[y]-score[x]).map(k=>[k,score[k]]);
 }
-let liveSig='',liveAll=false;
+let liveSig='';
 const moment_=()=>{const by=new Set(files.concat(yt).map(t=>t.key));return liveRank().filter(([k])=>by.has(k))};
 let chartFive=null;
 function drawLive(){
- const by=new Map(files.concat(yt).map(t=>[t.key,t])),heard_=moment_(),full=heard_.length>0;let l=heard_.slice(0,10);
- if(liveAll){ // tous les titres : ceux de la semaine, puis les autres, les plus écoutés depuis le début d'abord
-  const got=new Set(heard_.map(x=>x[0])),sum={};for(const M of Object.values(allPlays()))for(const [k,[,sec]] of Object.entries(M.t))sum[k]=(sum[k]||0)+sec;
-  l=heard_.concat(shown().filter(t=>!got.has(t.key)).sort((x,y)=>(sum[y.key]||0)-(sum[x.key]||0)||cmp(parts(x).title,parts(y).title)).map(t=>[t.key,0]))}
+ const by=new Map(files.concat(yt).map(t=>[t.key,t])),heard_=moment_(),full=heard_.length>0;
+ const l=heard_.filter(([,v],i)=>i<10||spent(v)===spent(heard_[9][1])); // 10 titres, et tous les ex æquo de la dernière place
  const all_=l.map(([k])=>by.get(k)),five=heard_.slice(0,5).map(x=>x[0]).join();if(five!==chartFive)drawChart();
- const sig=liveAll+l.map(([k,v])=>k+(v&&spent(v))).join();
- $('rlall').textContent=liveAll?'Voir le top 10':'Voir tous les titres';
+ const sig=l.map(([k,v])=>k+spent(v)).join();
  $('rlive').hidden=!full;if(sig===liveSig&&$('rlives').children.length===l.length)return;liveSig=sig;
  const nums=[]; // même nombre affiché : même numéro
- $('rlives').replaceChildren(...l.map(([k,v],i)=>{const t=by.get(k),li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,v?spent(v)+' cette semaine':'Pas écouté cette semaine'].filter(Boolean).join(' • ');nums.push(i&&(v?spent(v):0)===(l[i-1][1]?spent(l[i-1][1]):0)?nums[i-1]:i+1);li.style.counterSet='r '+nums[i];
+ $('rlives').replaceChildren(...l.map(([k,v],i)=>{const t=by.get(k),li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,spent(v)+' cette semaine'].filter(Boolean).join(' • ');nums.push(i&&spent(v)===spent(l[i-1][1])?nums[i-1]:i+1);li.style.counterSet='r '+nums[i];
   b.className='t';b.append(art(t),x);b.onclick=()=>{setQueue(all_,'Mes musiques du moment');load(t,true)};li.dataset.key=k;li.append(b);return li}));halves();mark();
 }
-$('rlall').onclick=()=>{liveAll=!liveAll;drawLive();if(!liveAll)$('rlive').scrollIntoView()};
 setInterval(()=>{if(!document.hidden&&layers.at(-1)==='recap')drawLive()},5000);
 function drawChart(){
  const lib=new Map(files.concat(yt).map(t=>[t.key,t])),now5=moment_().slice(0,5).map(x=>x[0]),hist=now5.length?lately():[],top5=now5.map(k=>lib.get(k)),box=$('cbox');$('rchart').hidden=false;$('cread').replaceChildren();box.replaceChildren();chartFive=now5.join();
@@ -562,8 +558,8 @@ function moved_(hist,k,r){
  if(!n){e.textContent='=';e.setAttribute('aria-label','même place');return e}
  e.classList.toggle('up',n>0);e.innerHTML='<svg aria-hidden="true"><use href="#i-'+(n>0?'up':'down')+'"/></svg>';e.append(Math.abs(n));e.setAttribute('aria-label',(n>0?'monte de ':'descend de ')+Math.abs(n));return e;
 }
-// Tablette : listes en deux colonnes, la première moitié à gauche. Le classement en direct déplié se lit ligne par ligne.
-function halves(){for(const id of ['rsongs','rartists','ralbums','rlives','rlist']){$(id).style.setProperty('--n',Math.max(1,Math.ceil($(id).children.length/2)));$(id).classList.toggle('byrow',id==='rlives'&&liveAll)}}
+// Tablette : listes en deux colonnes, la première moitié à gauche.
+function halves(){for(const id of ['rsongs','rartists','ralbums','rlives','rlist']){$(id).style.setProperty('--n',Math.max(1,Math.ceil($(id).children.length/2)))}}
 function drawRecap(){
  for(const b of $('recap').querySelectorAll('.chips button'))b.setAttribute('aria-pressed',b.dataset.span===span);
  const now=monthOf(new Date()),sum={},hours=Array(24).fill(0),inSpan=m=>!(span==='month'&&m!==now||span==='year'&&m.slice(0,4)!==now.slice(0,4));
