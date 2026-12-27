@@ -388,3 +388,5 @@ body.over #toast{bottom:calc(16px + var(--safe))}
 #tally{white-space:pre-line}
 #fadd,#jok{justify-content:center;color:#000;margin-top:12px;background:var(--rose)}#jok:disabled{background:#ffffff1f;color:var(--soft)}
 #joinsheet .find{position:static;padding:0;margin:8px 0;background:none}#jlist{height:46dvh;overflow:auto}#jlist .set{min-height:0;justify-content:flex-start}#jlist .lbl{flex:1}
+
+.pyt{margin-right:auto;min-height:40px;padding:0 16px;font-size:14px;gap:8px;background:#ffffff1a;color:#fff}.pyt svg{width:20px;height:20px;flex:none}

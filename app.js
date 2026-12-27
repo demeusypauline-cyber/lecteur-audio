@@ -105,7 +105,51 @@ function art(t,el=document.createElement('span')){
  return el;
 }
 // Deuxième ligne « Auteur • Durée ». Pour un fichier « Auteur - Titre », le nom est découpé.
-const parts=t=>{const m=!t.id&&t.name.match(/^(.+?) - (.+)$/);const p=m?{title:m[2],artist:m[1]}:{title:t.name,artist:t.artist||''};return t.tag?{title:t.tag.title||p.title,artist:t.tag.artist||p.artist}:p};
+// Certains MP3 ont « Auteur - Titre (Audio Officiel) » écrit dans la case artiste : seul l'auteur est gardé.
+const mixedUp=(artist,title)=>{
+ const m=artist&&artist.match(/^(.+?)\s+[-–—]\s+(.+)$/);if(!m)return null;
+ const k=x=>x.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim(),a=k(artist),b=k(title||''),x=k(m[1]),y=k(m[2]);
+ const whole=!b||a===b||b===x; // la case titre ne donne pas le vrai titre
+ return whole||y.includes(b)||b.includes(y)||/\b(audio|clip|video|officiel|official|lyrics?|feat|ft)\b/.test(y)?{artist:m[1],title:whole?m[2]:title}:null;
+};
+const parts=t=>{const p=rawParts(t);return p.artist.includes(' ')&&!t.id&&mixedUp(p.artist,t.tag?t.tag.title:p.title)||p};
+// Nom de fichier « Auteur - Titre » ou « Titre - Auteur » : le bon côté est celui d'un artiste connu ailleurs dans la liste, ou qui revient dans
+// plusieurs fichiers ; sinon, le sens de la plupart des autres fichiers. Gardé en mémoire jusqu'au prochain affichage de la liste.
+const nameSides=n=>{const x=n.replace(/^\d{1,2}(\s*[.)_]\s+|\s+-\s+(?=.+\s-\s))/,'').match(/^(.+?)\s+[-–—]\s+(.+)$/);return x&&[x[1],x[2]]};
+let know=null;
+function whoIs(){
+ if(know)return know;
+ const chan=new Set(),names=new Set(),count=new Map(),pairs=[],k={chan,names,count,sides:new Map(),splits:new Map(),flip:false};
+ for(const y of [...yt,...files.map(t=>t.orig).filter(Boolean)])if(y.artist)chan.add(slug(y.artist));
+ for(const x of chan)names.add(x);
+ for(const t of files){
+  if(t.orig)continue;const a=t.tag?.artist,p=nameSides(t.name);
+  if(a&&slug(a)!==slug(t.tag.title||'')){if(!mixedUp(a,t.tag.title))for(const n of a.split(/[;,\/&]/))names.add(slug(n))}
+  else if(p){pairs.push(p);for(const x of new Set(p.map(slug)))count.set(x,(count.get(x)||0)+1)}
+ }
+ let same=0,other=0;for(const p of pairs){const x=turned(p,k);if(x===true)other++;if(x===false)same++}
+ k.flip=other>=3&&other>2*same;return know=k;
+}
+function turned([a,b],k){ // true : « Titre - Auteur »
+ const is=x=>k.names.has(slug(x))||x.split(/\s*(?:,|;|&|\bfeat\b|\bft\b|\bet\b|\sx\s)\s*/i).some(n=>n&&k.names.has(slug(n))),A=is(a),B=is(b);
+ if(A!==B)return B;const x=k.count.get(slug(a))||0,y=k.count.get(slug(b))||0;
+ if(!A&&x!==y&&Math.max(x,y)>1)return y>x;
+ const dress=/[(\[「].*(audio|clip|video|vidéo|offici|lyrics?|remix|live|feat|ft\b)/i;if(dress.test(a)!==dress.test(b))return dress.test(a);
+ return null;
+}
+function fromName(n){ // [auteur, titre], ou null
+ const k=whoIs();if(k.sides.has(n))return k.sides.get(n);
+ const p=nameSides(n),x=p&&(turned(p,k)??k.flip?[p[1],p[0]]:p);k.sides.set(n,x);return x;
+}
+const rawParts=t=>{
+ if(t.id)return {title:t.tag?.title||t.name,artist:t.tag?.artist||t.artist||''};
+ const g=t.tag||{};if(g.title&&g.artist&&slug(g.artist)!==slug(g.title))return {title:g.title,artist:g.artist};
+ const m=fromName(t.name),twin=g.artist&&g.title; // le titre recopié dans la case artiste ne compte pas, sauf si c'est un artiste connu
+ const both=twin&&!m&&fromName(g.title);if(both)return {title:both[1],artist:both[0]};
+ if(twin&&!m)return {title:g.title,artist:whoIs().chan.has(slug(g.artist))?g.artist:''};
+ if(twin&&slug(m[0])===slug(g.title)&&slug(m[1])!==slug(g.title)&&!whoIs().chan.has(slug(g.title)))return {title:m[0],artist:m[1]};
+ return m?{title:twin?m[1]:g.title||m[1],artist:twin?m[0]:g.artist||m[0]}:{title:g.title||t.name,artist:g.artist||t.artist||''};
+};
 const albumOf=t=>t.tag?.album||t.album||'';
 const sub=t=>[parts(t).artist,t.dur?fmt(t.dur):''].filter(Boolean).join(' • ');
 // Arrivé dans la liste depuis moins de 10 jours : marque « Nouveau » (écrite par le style, devant l'auteur).
@@ -140,6 +184,7 @@ async function measure(){
  measuring=false;if(done)draw();pairUp();
 }
 function draw(){
+ know=null;
  const rows=found(),q=$('q').value.trim(),e=$('empty');
  e.hidden=rows.length>0;
  e.querySelector('.big').textContent=q?'Aucun résultat pour « '+q+' »':'Ajoute tes premiers titres';
@@ -171,15 +216,39 @@ function mark(){
 
 // ---------- bibliothèque : artistes et albums, tirés des titres de la liste ----------
 // « Lounès », « LounesVEVO » et « Lounès feat. X » sont le même artiste.
-const slug=n=>{const p=plain(n.replace(/[\s([]+(feat|ft|featuring)\b.*$/i,''));return p.replace(/[^\p{L}\p{N}]/gu,'')||p};
-const artistKey=t=>slug(parts(t).artist),albumKey=t=>albumOf(t)&&slug(albumOf(t))+'|'+artistKey(t);
+// « ATEEZ (에이티즈) » est ATEEZ : ce qui suit entre parenthèses est une autre écriture du nom.
+const noAlias=n=>n.replace(/\s+[(\[（「【][^)\]）」】]*[)\]）」】]/g,'').trim()||n;
+const slug=n=>slug_(noAlias(n)),slug_=n=>{const p=plain(n.replace(/[\s([]+(feat|ft|featuring)\b.*$/i,''));return p.replace(/[^\p{L}\p{N}]/gu,'')||p};
+// Un morceau à plusieurs est rangé chez chacun de ses artistes. Un vrai nom de groupe n'est pas coupé : c'est le nom d'une chaîne YouTube connue
+// (une chaîne = un artiste), un groupe célèbre de cette liste, ou « X & les Y ».
+const bandKey=n=>slug(n.replace(/\s(?:et|and)\s/gi,' & ')),BANDS=new Set('AC/DC|Earth, Wind & Fire|Simon & Garfunkel|Bigflo & Oli|Hall & Oates|Daryl Hall & John Oates|Emerson, Lake & Palmer|Crosby, Stills & Nash|Crosby, Stills, Nash & Young|Peter, Paul & Mary|Blood, Sweat & Tears|Mumford & Sons|Macklemore & Ryan Lewis|Angus & Julia Stone|Ike & Tina Turner|Sonny & Cher|Eric B. & Rakim|Pete Rock & CL Smooth|Dimitri Vegas & Like Mike|Above & Beyond|Belle & Sebastian|Brooks & Dunn|Chase & Status|Tyler, The Creator|Stone & Charden|Amadou & Mariam|David & Jonathan|Coheed & Cambria|Iron & Wine|Rodrigo y Gabriela|Sam & Dave|Tegan & Sara|She & Him|Salt-N-Pepa|Tom & Joy|Kool & The Gang|Nick Cave & The Bad Seeds|Seals & Crofts|Zager & Evans|Peaches & Herb|Ashford & Simpson|Years & Years|Matt & Kim|Mike + The Mechanics'.split('|').map(bandKey));
+const channels=()=>whoIs().chan;
+function splitNames(x,all){
+ const band=n=>!all&&!/(?<!\p{L})(feat|ft|featuring)(?!\p{L})/iu.test(n)&&(BANDS.has(bandKey(n))||channels().has(slug(n))),cut=(l,re)=>l.flatMap(n=>band(n)?[n]:n.split(re));
+ let l=[x];
+ for(const re of [/\s*(?:;|\/|(?<![\p{L}\p{N}])(?:feat|ft|featuring|vs)(?![\p{L}\p{N}])\.?)\s*/iu,/\s*,\s*(?!(?:the|le|la|les)\s)/i,/\s+(?:&|\+|et|and|x|avec|with)\s+(?!(?:the|le|la|les|his|her|sa|son|ses)\s)/i])l=cut(l,re);
+ return l.map(n=>noAlias(n).trim().replace(/^[([](?=[^)\]]*$)|(?<=^[^([]*)[)\]]$/g,'').trim()).filter(n=>/[\p{L}\p{N}]/u.test(n));
+}
+function artistsOf(t){
+ const splits=whoIs().splits,p=parts(t),id=p.artist+'\n'+p.title;let l=splits.get(id);if(l)return l;
+ const guest=/(?:^|[\s([])(?:feat|ft|featuring)\.?\s+(.+)$/i.exec(p.title)?.[1].split(/[()[\]|]|\s[-–—]\s|\bprod\b/i)[0]||'',seen=new Set();
+ l=[...splitNames(p.artist||''),...splitNames(guest)].filter(n=>{const k=slug(n);return k&&!seen.has(k)&&seen.add(k)});
+ splits.set(id,l);return l;
+}
+const mainArtist=t=>artistsOf(t)[0]||'';
+const artistKeys=t=>artistsOf(t).map(slug),artistKey=t=>slug(mainArtist(t)),albumKey=t=>albumOf(t)&&slug_(albumOf(t))+'|'+artistKey(t);
 function groups(kind){
  const m=new Map();
  for(const t of shown()){
-  const key=kind==='album'?albumKey(t):artistKey(t);if(!key)continue;
-  if(!m.has(key))m.set(key,{key,kind,name:kind==='album'?albumOf(t):parts(t).artist,artist:parts(t).artist,list:[]});
-  m.get(key).list.push(t);
+  for(const [key,name] of kind==='album'?[[albumKey(t),albumOf(t)]]:artistsOf(t).map(n=>[slug(n),n])){
+   if(!key)continue;
+   if(!m.has(key))m.set(key,{key,kind,name,artist:mainArtist(t),list:[]});
+   m.get(key).list.push(t);
+  }
  }
+ // Chez un artiste, on voit aussi ses morceaux en groupe : « Amadou & Mariam » chez Amadou, s'il a sa propre ligne.
+ if(kind==='artist'){const own=[...m.values()].map(g=>[g,[...g.list]]);
+  for(const [g,list] of own)if(/&|,|\+|\s(et|and|x)\s/i.test(g.name))for(const n of splitNames(g.name,true)){const me=m.get(slug(n));if(me&&me!==g)me.list=[...new Set([...me.list,...list])]}}
  return [...m.values()];
 }
 const many=(n,w)=>n.toLocaleString('fr')+' '+w+(n>1?'s':'');
@@ -236,7 +305,8 @@ function drawPage(kind){
  p.querySelector('.rows').replaceChildren(...g.list.map(t=>row(t,g.list,g.name)));
  p.querySelector('.pgo').onclick=()=>{if(cur&&queue===g.list)return toggle();if(g.list.length)start(g.list,g.name)};
  p.group=g.list;
- const al=kind==='artist'?groups('album').filter(x=>artistKey(x.list[0])===g.key):[];
+ p.querySelector('.pyt').onclick=()=>goMusic('music.youtube.com/search?q='+encodeURIComponent(kind==='album'?g.name+' '+g.artist:g.name));
+ const al=kind==='artist'?groups('album').filter(x=>x.list.some(t=>artistKeys(t).includes(g.key))):[];
  cards.hidden=!al.length;
  cards.querySelector('.cards').replaceChildren(...al.map(x=>{
   const b=document.createElement('button'),n=label_(x.list[0]);n.children[0].textContent=x.name;n.children[1].textContent=many(x.list.length,'titre');
@@ -405,8 +475,8 @@ function drawRecap(){
  const songs=Object.entries(sum).filter(([,x])=>x[1]>=30).map(([k,[n,sec]])=>{
   const s=playNames[k]||['Titre retiré','','',''];
   return {t:lib.get(k)||{key:k,id:s[3]||undefined,name:s[0],artist:s[1],album:s[2],thumb:s[3]?'x':'',gone:!s[3]},n,sec}}).sort((x,y)=>y.sec-x.sec);
- const top=key=>{const m=new Map();for(const s of songs){const k=key(s.t);if(!k)continue;const g=m.get(k)||m.set(k,{k,t:s.t,sec:0}).get(k);g.sec+=s.sec}return [...m.values()].sort((x,y)=>y.sec-x.sec)};
- const artists=top(artistKey),albums=top(albumKey),total=hours.reduce((x,y)=>x+y,0);
+ const top=key=>{const m=new Map();for(const s of songs)for(const [k,name] of key(s.t)){if(!k)continue;const g=m.get(k)||m.set(k,{k,name,t:s.t,sec:0}).get(k);g.sec+=s.sec}return [...m.values()].sort((x,y)=>y.sec-x.sec)};
+ const artists=top(t=>artistsOf(t).map(n=>[slug(n),n])),albums=top(t=>[[albumKey(t),albumOf(t)]]),total=hours.reduce((x,y)=>x+y,0);
  const item=(t,name,under,go,round)=>{
   const li=document.createElement('li'),b=document.createElement('button'),a=art(t),x=label_(t);
   if(round)a.classList.add('round');x.children[0].textContent=name;x.children[1].textContent=under;
@@ -421,7 +491,7 @@ function drawRecap(){
   $('rplay').onclick=()=>{if(best.length)start(best,name)};
   const hist=history_(sum,inSpan);drawChart(hist,songs);
   $('rsongs').replaceChildren(...songs.slice(0,10).map((s,i)=>{const li=item(s.t,parts(s.t).title,[parts(s.t).artist,spent(s.sec)].filter(Boolean).join(' • '),s.t.gone?null:()=>{setQueue(best,name);load(s.t,true)});li.dataset.key=s.t.key;const m=moved_(hist,s.t.key,i+1);if(m)li.append(m);return li}));
-  $('rartists').replaceChildren(...artists.slice(0,10).map(g=>item(g.t,parts(g.t).artist,spent(g.sec),()=>openPage('artist',g.k),true)));
+  $('rartists').replaceChildren(...artists.slice(0,10).map(g=>item(g.t,g.name,spent(g.sec),()=>openPage('artist',g.k),true)));
   $('ralb').hidden=!albums.length;
   $('ralbums').replaceChildren(...albums.slice(0,10).map(g=>item(g.t,albumOf(g.t),parts(g.t).artist+' • '+spent(g.sec),()=>openPage('album',g.k))));
  }
@@ -812,11 +882,31 @@ async function apartOrig(t){ // le titre YouTube d'un fichier s'en va, le fichie
 // YouTube accepte 100 recherches par jour : le lecteur avance un peu chaque jour. Il ne garde qu'un résultat sûr (même titre, même auteur,
 // même version, même durée à 3 s près) et la fusion est aussitôt définitive (choix de Pauline).
 let looking=false;
-const toLook=()=>{regroup();const l=files.filter(t=>!t.orig&&!t.cherche&&t.tag&&t.dur>40&&t!==cur&&!source(t)&&readings(t).some(x=>x.who.length));
+// Un fichier sans auteur est cherché par son titre seul, sauf les noms automatiques (mémo vocal, message audio, « Piste 3 »…).
+const clearName=t=>{const k=readings(t)[0]?.k||'';return /\p{L}{3}/u.test(k)&&!/^(track|piste|titre|audio|aud|ptt|rec|record(ing)?|enregistrement|voix|voice|memo|vocal|whatsapp|unknown|inconnu|sans titre|untitled)\b/.test(k)};
+// Fichiers dont il ne manque que l'album : une seule recherche chacun, après les autres.
+const toAlbum=()=>files.filter(t=>!t.alb&&t.tag&&!albumOf(t)&&t.dur>40&&t!==cur&&(t.cherche||source(t))&&readings(t).some(x=>x.who.length));
+const toLook=()=>{regroup();const l=files.filter(t=>!t.orig&&(!t.cherche||t.cherche<1798385597871&&parts(t).artist!==rawParts(t).artist)&&t.tag&&t.dur>40&&t!==cur&&!source(t)&&(readings(t).some(x=>x.who.length)||clearName(t)));
  l.sort((x,y)=>!!(x.tag.pic&&x.tag.artist)-!!(y.tag.pic&&y.tag.artist));return deviceName==='Tablette'?l.reverse():l}; // les moins complets d'abord ; chaque appareil part d'un bout
+const results=l=>l.map(([id,name,ch,dur,alb])=>({key:'yt:'+id,id,name,artist:ch.replace(/ - Topic$/,''),dur,album:alb||undefined,top:/ - Topic$/.test(ch)}));
+// Album du même morceau (même titre, même auteur, même version) dans une autre vidéo trouvée, la durée la plus proche d'abord.
+function albumFrom(t,l){
+ const v=versions(t.name+' '+parts(t).title),mine_=readings(t);
+ return results(l).filter(y=>y.album&&versions(y.name)===v&&readings(y).some(a=>mine_.some(b=>a.k===b.k&&samePeople(a.who,b.who)))).sort((x,y)=>Math.abs(x.dur-t.dur)-Math.abs(y.dur-t.dur))[0]?.album||'';
+}
+// YouTube confirme qui est l'auteur : corrige un nom « Titre - Auteur » lu à l'envers, même si aucune vidéo n'a la bonne durée.
+function setRight(t,l){
+ if(t.orig||t.tag?.artist&&t.tag?.title&&slug(t.tag.artist)!==slug(t.tag.title))return false;const p=nameSides(t.name);if(!p)return false;
+ const hit=([who,what])=>results(l).some(y=>{const k=core(what);return k&&readings(y).some(a=>a.k===k)&&samePeople(people(y.artist),people(who))}),a=hit(p),b=hit([p[1],p[0]]);
+ if(a===b)return false;t.tag={...t.tag,artist:a?p[0]:p[1],title:a?p[1]:p[0]};return true;
+}
 function sameSong(t,l){
  const v=versions(t.name+' '+parts(t).title),mine_=readings(t);
- return l.map(([id,name,ch,dur,alb])=>({key:'yt:'+id,id,name,artist:ch.replace(/ - Topic$/,''),dur,album:alb||undefined,top:/ - Topic$/.test(ch)}))
+ if(!mine_.some(x=>x.who.length)){ // sans auteur : seulement un morceau officiel, et si tous les résultats de même titre et de même durée sont du même auteur
+  const c=results(l).filter(y=>y.dur&&Math.abs(y.dur-t.dur)<=3&&versions(y.name)===v&&readings(y).some(a=>a.k===mine_[0]?.k)),y=c.find(y=>y.top&&Math.abs(y.dur-t.dur)<=2);
+  return y&&c.every(x=>readings(x).some(a=>samePeople(a.who,people(y.artist))))?y:undefined;
+ }
+ return results(l)
   .filter(y=>y.dur&&Math.abs(y.dur-t.dur)<=3&&versions(y.name)===v&&readings(y).some(a=>mine_.some(b=>a.k===b.k&&samePeople(a.who,b.who))))
   .sort((x,y)=>y.top-x.top||Math.abs(x.dur-t.dur)-Math.abs(y.dur-t.dur))[0]; // le morceau officiel avant un clip
 }
@@ -830,12 +920,15 @@ async function claim(t,y){
 }
 async function lookUp(){
  if(looking||!script_()||!navigator.onLine||document.hidden||!db||Date.now()<(+get('cherche-pause')||0))return;
- looking=true;let found=0;
+ looking=true;let found=0,albums=0,turned_=false;
  try{
-  for(let t;(t=toLook()[0])&&!document.hidden;){
-   const x=readings(t).find(x=>x.who.length),p=parts(t),name=p.artist+' '+p.title.replace(/^\d{1,3}\s*[-._)]+\s*/,'');
-   const l=(await ask('chercher',{texte:name.slice(0,120)})).titres;if(!files.includes(t)||t.orig)continue;
-   const y=sameSong(t,l);t.cherche=Date.now();t.dirty=true;if(y&&!t.solo?.includes(y.id)){await claim(t,y);found++}
+  for(let t;!document.hidden;){
+   const whole=toLook()[0];t=whole||toAlbum()[0];if(!t)break;const p=parts(t),name=(p.artist+' ').trimStart()+p.title.replace(/^\d{1,3}\s*[-._)]+\s*/,'');
+   const l=(await ask('chercher',{texte:name.slice(0,120)})).titres;if(!files.includes(t)||whole&&t.orig)continue;
+   t.alb=Date.now();t.dirty=true;
+   if(setRight(t,l))turned_=true;
+   if(whole){const y=sameSong(t,l);t.cherche=Date.now();if(y&&!t.solo?.includes(y.id)){await claim(t,y);found++}}
+   if(!albumOf(t)){const al=albumFrom(t,l);if(al){t.tag={...t.tag,album:al};if(t.orig)t.engraved=false;albums++}}
    await saveFile(t);if(found&&found%10===0)draw();drawLook();await new Promise(r=>setTimeout(r,1500));
   }
  }catch(e){
@@ -843,11 +936,11 @@ async function lookUp(){
   const n=new Date();n.setUTCHours(8,30,0,0);if(n<=Date.now())n.setUTCDate(n.getUTCDate()+1);
   set('cherche-pause',/quota/i.test(e.message)?+n:Date.now()+(old_(e)?6*36e5:6e5));set('cherche-etat',/quota/i.test(e.message)?'limite':old_(e)?'script':'');
  }
- looking=false;if(found)drawTally();if(found){draw();engraveAll();syncSoon();say(found>1?found+' fichiers complétés avec leurs infos YouTube.':'1 fichier complété avec ses infos YouTube.')}
+ looking=false;if(turned_&&!found&&!albums){draw();syncSoon()}if(albums&&!found){draw();engraveAll();syncSoon();say(albums>1?albums+' albums retrouvés sur YouTube.':'1 album retrouvé sur YouTube.')}if(found)drawTally();if(found){draw();engraveAll();syncSoon();say(found>1?found+' fichiers complétés avec leurs infos YouTube.':'1 fichier complété avec ses infos YouTube.')}
  drawLook();
 }
 function drawLook(){
- const n=toLook().length,k=files.filter(t=>t.orig?.hors).length,st=get('cherche-etat'),wait=Date.now()<(+get('cherche-pause')||0);
+ const n=toLook().length+toAlbum().length,k=files.filter(t=>t.orig?.hors).length,st=get('cherche-etat'),wait=Date.now()<(+get('cherche-pause')||0);
  $('lookstat').textContent=!script_()||!n&&!k?'':'Infos retrouvées sur YouTube : '+many(k,'fichier')+'. '+(n?many(n,'fichier')+' à chercher'+(wait&&st==='script'?' : le script Google est à mettre à jour.':wait&&st==='limite'?', la suite demain (100 recherches par jour).':'.'):'Recherche terminée.');
 }
 if(get('cherche-etat')==='script'){set('cherche-pause',0);set('cherche-etat','')} // le script a pu être mis à jour entre-temps
@@ -1361,7 +1454,7 @@ async function syncStats(){
 }
 // --- fichiers : chacun n'est envoyé et reçu qu'une fois
 const saveFile=t=>new Promise((ok,ko)=>{const q=store('readwrite').put(t).transaction;q.oncomplete=ok;q.onabort=()=>ko(new Error('pas assez de place sur cet appareil'))});
-const infosOf=t=>({key:t.key,name:t.name,at:t.at||0,rev:t.rev,engraved:t.engraved,tag:t.tag?{title:t.tag.title,artist:t.tag.artist,album:t.tag.album}:undefined,thumb:t.orig?t.thumb:undefined,orig:t.orig,le:t.le,cherche:t.cherche,solo:t.solo,was:t.was&&{title:t.was.title,artist:t.was.artist,album:t.was.album}});
+const infosOf=t=>({key:t.key,name:t.name,at:t.at||0,rev:t.rev,engraved:t.engraved,tag:t.tag?{title:t.tag.title,artist:t.tag.artist,album:t.tag.album}:undefined,thumb:t.orig?t.thumb:undefined,orig:t.orig,le:t.le,cherche:t.cherche,alb:t.alb,solo:t.solo,was:t.was&&{title:t.was.title,artist:t.was.artist,album:t.was.album}});
 const PART=3*1024*1024;
 const to64=blob=>new Promise((ok,ko)=>{const f=new FileReader();f.onload=()=>ok(f.result.slice(f.result.indexOf(',')+1));f.onerror=ko;f.readAsDataURL(blob)});
 const from64=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
@@ -1386,7 +1479,7 @@ async function getFile(f){
  const {infos}=f;if(infos.orig&&cur?.id===infos.orig.id)return false;
  const file=await bytesOf(f);
  if(files.some(x=>x.key===infos.key))return true;
- const t={key:infos.key,name:infos.name,file,at:infos.at,drive:f.id,rev:infos.rev,engraved:infos.engraved,cherche:infos.cherche,solo:infos.solo};t.tag={...(await readTag(file)),...infos.tag};
+ const t={key:infos.key,name:infos.name,file,at:infos.at,drive:f.id,rev:infos.rev,engraved:infos.engraved,cherche:infos.cherche,alb:infos.alb,solo:infos.solo};t.tag={...(await readTag(file)),...infos.tag};
  if(infos.orig&&!adopt(t,infos))return false;
  files.push(t);await saveFile(t);draw();return true;
 }
@@ -1401,6 +1494,7 @@ async function syncFiles(){
   const t=files.find(x=>x.key===k);if(!t)continue;
   if(t.drive!==f.id){t.drive=f.id;if(t.orig&&!f.infos.orig)t.dirty=true;await saveFile(t)}
   if(f.infos.orig&&!t.orig&&!t.dirty){if(adopt(t,f.infos)){await saveFile(t);draw()}else later++}
+  if(f.infos.alb&&!t.alb){t.alb=f.infos.alb;if(!albumOf(t)&&f.infos.tag?.album)t.tag={...t.tag,album:f.infos.tag.album};if(!t.orig&&f.infos.tag?.artist&&f.infos.tag.title)t.tag={...t.tag,artist:f.infos.tag.artist,title:f.infos.tag.title};await saveFile(t);draw()}
   if(f.infos.cherche&&!t.cherche){t.cherche=f.infos.cherche;await saveFile(t)}
   if(!t.dirty&&f.infos.solo){ // « Non » ou annulation faits sur un autre appareil
    for(let k=0;k<9&&t.orig&&f.infos.orig?.id!==t.orig.id&&f.infos.solo.includes(t.orig.id);k++){await unswap(t);t.rev=0;t.dirty=false}
@@ -1619,6 +1713,11 @@ for(const [id,k] of [['tlib','lib'],['trecap','recap']])$(id).onclick=async()=>{
  if(layers.length)return $(k).scrollTo({top:0,behavior:'smooth'});
  show(k);drawPages();ui()};
 for(const b of document.querySelectorAll('.pback'))b.onclick=back;
+// une ligne par artiste du morceau
+function artistRows(t){
+ const l=artistsOf(t),first=$('sartist');document.querySelectorAll('.sartist2').forEach(x=>x.remove());first.hidden=!l.length;first.lastChild.data=l.length>1?'Voir '+l[0]:'Voir l’artiste';
+ for(const n of l.slice(1).reverse()){const b=first.cloneNode(true);b.removeAttribute('id');b.className='sartist2';b.lastChild.data='Voir '+n;b.onclick=()=>openPage('artist',slug(n));first.after(b)}
+}
 $('sartist').onclick=()=>openPage('artist',artistKey(picked));
 $('salbum').onclick=()=>openPage('album',albumKey(picked));
 $('old').onclick=()=>$('sync').click();
@@ -1633,7 +1732,7 @@ $('mix').onclick=$('mix2').onclick=()=>{
 let picked=null;
 function sheet(t){
  picked=t;$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t)+' • '+noteText(t);art(t,$('sart'));
- $('sswap').hidden=!t.id;$('sunswap').hidden=groupOf(t).length<2&&!t.orig;$('ssave').hidden=!t.file;$('sdel').lastChild.data=t.file&&originals(t).length?'Supprimer du lecteur et de l’appareil':'Retirer du lecteur';$('snext').hidden=!!t.no;$('sback').hidden=t.no!=='err';$('sshare').hidden=$('smusic').hidden=!t.id;$('sartist').hidden=!artistKey(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
+ $('sswap').hidden=!t.id;$('sunswap').hidden=groupOf(t).length<2&&!t.orig;$('ssave').hidden=!t.file;$('sdel').lastChild.data=t.file&&originals(t).length?'Supprimer du lecteur et de l’appareil':'Retirer du lecteur';$('snext').hidden=!!t.no;$('sback').hidden=t.no!=='err';$('sshare').hidden=$('smusic').hidden=!t.id;artistRows(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
  show('sheet');
 }
 for(const id of ['sheet','sortsheet','fileq','pairsheet','fusesheet','joinsheet'])$(id).onclick=e=>{if(e.target===$(id))back()};
@@ -1645,9 +1744,10 @@ $('sunswap').onclick=async()=>{await back();openFused(picked)};
 $('sshare').onclick=async()=>{await back();share(picked)};
 // Ouvre l'appli YouTube Music (ou son site), seule autorisée à jouer en arrière-plan.
 // « RDAMVM » + titre = la radio de ce titre : des morceaux similaires s'enchaînent.
-function openMusic(t){
+const openMusic=t=>goMusic('music.youtube.com/watch?v='+t.id+'&list=RDAMVM'+t.id);
+function goMusic(path){ // ouvre l'appli YouTube Music sur Android, sinon le site
  a.pause();if(player?.pauseVideo)player.pauseVideo();
- const path='music.youtube.com/watch?v='+t.id+'&list=RDAMVM'+t.id,web='https://'+path;
+ const web='https://'+path;
  location.href=/Android/.test(navigator.userAgent)?'intent://'+path+'#Intent;scheme=https;package=com.google.android.apps.youtube.music;S.browser_fallback_url='+encodeURIComponent(web)+';end':web;
 }
 $('smusic').onclick=async()=>{await back();openMusic(picked)};
