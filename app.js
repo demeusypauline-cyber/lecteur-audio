@@ -1547,7 +1547,7 @@ async function syncAll(){
  syncBusy=true;syncAt=Date.now();
  try{await syncStats();const wait=await syncFiles();
   drawWatch();status('Synchronisé à '+new Date().toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'})+(wait?' • '+wait:''));
- }catch(e){if(e.wrong)$('gsf').hidden=false;status(old_(e)?'Synchronisation : le script Google est à mettre à jour.':'Synchronisation interrompue : '+e.message)}
+ }catch(e){drawWatch();if(e.wrong)$('gsf').hidden=false;status(old_(e)?'Synchronisation : le script Google est à mettre à jour.':'Synchronisation interrompue : '+e.message)}
  syncBusy=false;if(again_){again_=false;syncSoon()}
 }
 async function syncStats(){
@@ -1637,7 +1637,7 @@ async function syncFiles(){
    try{if(await f()===false)later++;miss=0;return}catch(e){if(wait){if(++miss>2||old_(e)||/pas assez de place/.test(e.message))throw e;later++}}
   }
  };
- for(const t of up)await one('Envoi',()=>sendFile(t));
+ for(const t of up){await one('Envoi',()=>sendFile(t));if(!$('settings').hidden)drawWatch()} // le nombre en attente baisse à chaque envoi
  for(const f of down)await one('Réception',()=>getFile(f));
  if(down.length)measure();
  return later?many(later,'fichier')+' à la prochaine fois':'';
