@@ -1388,6 +1388,9 @@ async function getFile(f){
  if(infos.orig&&!adopt(t,infos))return false;
  files.push(t);await saveFile(t);draw();return true;
 }
+// Pauline autorise toutes les connexions ; l'interrupteur « Aussi en 4G / 5G » permet de revenir au Wi-Fi seul.
+const onlyWifi=()=>get('sync-mobile')==='non'&&navigator.connection?.type==='cellular';
+$('mobile').checked=get('sync-mobile')!=='non';$('mobile').onchange=e=>{set('sync-mobile',e.target.checked?'oui':'non');if(e.target.checked)syncSoon()};
 async function syncFiles(){
  for(let l;(l=json('sync-suppr',[])).length;){try{await ask('supprimer',{id:l[0]})}catch(e){if(!/404/.test(e.message))throw e}set('sync-suppr',JSON.stringify(json('sync-suppr',[]).filter(x=>x!==l[0])))}
  const remote=(await ask('fichiers',{})).fichiers.filter(f=>f.infos.key),live_=new Map(remote.filter(f=>!f.supprime).map(f=>[f.infos.key,f]));let later=0;
@@ -1402,13 +1405,13 @@ async function syncFiles(){
    if(String(t.solo||'')!==String(f.infos.solo)){t.solo=f.infos.solo;await saveFile(t);drawDoubts()}
   }
   const theirs=f.infos.rev||0,ours=t.rev||0; // contenu réécrit (étiquettes) : la version la plus récente remplace l'autre
-  if(theirs!==ours&&navigator.connection?.type==='cellular'){later++;continue}
+  if(theirs!==ours&&onlyWifi()){later++;continue}
   if(ours>theirs){t.drive=f.id;await sendFile(t);continue}
   if(theirs>ours){const file=await bytesOf(f),g=await readTag(file);t.file=file;t.rev=theirs;t.engraved=f.infos.engraved;t.tag={...t.tag,...f.infos.tag,...(g.pic&&{pic:g.pic})};await saveFile(t);draw()}
   if(t.dirty){await ask('infos',{id:t.drive,infos:infosOf(t)});t.dirty=false;await saveFile(t)}
  }
  const up=files.filter(t=>!t.drive&&!live_.has(t.key)),down=[...live_.values()].filter(f=>!files.some(t=>t.key===f.infos.key)),n=up.length+down.length;
- if(n&&navigator.connection?.type==='cellular')return many(n,'fichier')+' en attente du Wi-Fi';
+ if(n&&onlyWifi())return many(n,'fichier')+' en attente du Wi-Fi';
  let i=0;
  // un fichier qui échoue est repris une fois, puis laissé pour plus tard sans bloquer les suivants ; trois échecs de suite : le réseau ou Google refuse, on arrête
  let miss=0;
