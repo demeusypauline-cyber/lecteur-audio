@@ -527,7 +527,7 @@ function drawChart(){
  for(const k of [...inkOf.keys()])if(!keys.includes(k))inkOf.delete(k);
  for(const k of keys)if(!inkOf.has(k))inkOf.set(k,INKS.find(c=>![...inkOf.values()].includes(c)));
  if(!keys.includes(chartPick))chartPick='';
- const ROW=36,MAX=5,W=box.clientWidth,lab=Math.min(220,Math.round(W*.36)),x0=24,x1=W-lab-14,H=ROW*MAX+22,x=i=>hist.length>1?x0+6+(x1-x0-6)*i/(hist.length-1):x1,y=r=>ROW*(r-.5);
+ const ROW=48,MAX=5,PIC=36,W=box.clientWidth,lab=Math.min(200,Math.round(W*.3)),x0=24,x1=W-lab-PIC/2-8,H=ROW*MAX+22,x=i=>i===hist.length-1?x1:x0+6+(x1-PIC/2-18-x0)*i/Math.max(1,hist.length-2),y=r=>ROW*(r-.5);
  const el=(n,a,p)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',n);for(const k in a)e.setAttribute(k,a[k]);p?.append(e);return e};
  const svg=el('svg',{width:W,height:H,role:'img','aria-label':'Classement de '+names.map((n,i)=>n+', '+(i+1)).join(' ; ')});
 
@@ -537,9 +537,10 @@ function drawChart(){
  const cross=el('line',{class:'cross',y1:0,y2:ROW*MAX,visibility:'hidden'},svg);
  const lines=keys.map((k,i)=>{
   const g_=el('g',{'clip-path':'url(#cclip)'},svg);let d='';
-  hist.forEach((h,n)=>{d+=(n?'L':'M')+x(n).toFixed(1)+' '+y(Math.min(h.rank[k]||99,MAX+1))});
-  el('path',{d,stroke:inkOf.get(k)},g_);hist.forEach((h,n)=>{if(h.rank[k]<=MAX)el('circle',{cx:x(n),cy:y(h.rank[k]),r:3,fill:inkOf.get(k)},g_)});el('circle',{cx:x1,cy:y(i+1),r:5,fill:inkOf.get(k)},g_);
-  const b=document.createElement('button');b.textContent=names[i];b.style.top=ROW*i+4+'px';b.style.width=lab+'px';b.onclick=()=>{chartPick=chartPick===k?'':k;light()};box.append(b);
+  let py=0;hist.forEach((h,n)=>{const X=x(n),Y=y(Math.min(h.rank[k]||99,MAX+1)),m=n&&(x(n-1)+X)/2;d+=n?'C'+m.toFixed(1)+' '+py+' '+m.toFixed(1)+' '+Y+' '+X.toFixed(1)+' '+Y:'M'+X.toFixed(1)+' '+Y;py=Y}); // courbe douce qui passe exactement par chaque place
+  
+  el('path',{d,stroke:inkOf.get(k)},g_);hist.forEach((h,n)=>{if(h.rank[k]<=MAX)el('circle',{cx:x(n),cy:y(h.rank[k]),r:3,fill:inkOf.get(k)},g_)});
+  const b=document.createElement('button'),n=document.createElement('span');n.textContent=names[i];b.append(art(top5[i]),n);b.style.cssText='top:'+(y(i+1)-PIC/2)+'px;left:'+(x1-PIC/2)+'px;--ink:'+inkOf.get(k);b.onclick=()=>{chartPick=chartPick===k?'':k;light()};box.append(b);
   return [k,g_,b];
  });
  const light=()=>{for(const [k,g_,b] of lines){const off=!!chartPick&&chartPick!==k;g_.classList.toggle('dim',off);b.classList.toggle('dim',off);b.setAttribute('aria-pressed',chartPick===k)}};
@@ -550,7 +551,7 @@ function drawChart(){
    const p=document.createElement('p'),i=document.createElement('i'),v=document.createElement('b'),s=document.createElement('span');i.style.background=inkOf.get(k);
    v.textContent=r?'n° '+r:'—';s.textContent=name+(r?' • '+spent(h.score[k])+' en 7 jours':' • pas écouté');p.append(i,v,s);return p}));
  };
- const at=e=>{const px=e.clientX-box.getBoundingClientRect().left;if(px<=x1+12)read(Math.max(0,Math.min(hist.length-1,Math.round((px-x(0))/(x1-x(0)||1)*(hist.length-1)))))};
+ const at=e=>{const px=e.clientX-box.getBoundingClientRect().left;if(px<=x1+12)read(hist.reduce((b,_,n)=>Math.abs(x(n)-px)<Math.abs(x(b)-px)?n:b,0))};
  svg.onpointerdown=at;svg.onpointermove=at;svg.style.cssText='width:'+W+'px;height:'+H+'px';box.prepend(svg);light();
 }
 // Place gagnée ou perdue depuis 7 jours (ou depuis le premier jour enregistré).
