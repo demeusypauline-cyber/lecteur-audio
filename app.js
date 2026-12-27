@@ -309,9 +309,9 @@ function drawNo(){
 }
 function drawRank(){
  const q=plain($('lq').value.trim()),every_=Object.values(allPlays()),plays_=k=>every_.reduce((x,M)=>x+(M.t[k]?.[1]||0),0);
- const l=shown().filter(t=>t.key in notes||under.get(t.key)?.some(x=>x.key in notes)).map(t=>[t,noteOf(t),plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
+ const l=shown().map(t=>[t,noteOf(t),plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
  const order=l.map(x=>x[0]),seen_=l.map((x,i)=>[...x,i+1]).filter(([t])=>!q||plain(parts(t).title+' '+parts(t).artist).includes(q));
- $('lcount').textContent=many(l.length,'titre')+' noté'+(l.length>1?'s':'')+' • +20 % si tu écoutes 80 %, −20 % si tu passes avant 30 %';
+ $('lcount').textContent=many(l.length,'titre')+' • +20 % si tu écoutes 80 %, −20 % si tu passes avant 30 %';
  $('llist').replaceChildren(...seen_.map(([t,n,,place])=>{const li=row(t,order,'Classement');li.style.counterSet='r '+place;li.querySelector('.s').textContent=[parts(t).artist,noteText(t)].filter(Boolean).join(' • ');return li}));
  $('lplay').hidden=!l.length;$('lplay').onclick=()=>start(order,'Classement');
  $('lempty').hidden=seen_.length>0;$('lsync').hidden=true;
@@ -466,13 +466,19 @@ function liveRank(){
  for(const M of Object.values(allPlays()))for(const [d,D] of Object.entries(M.j||{})){const age=n-dayNo(d);if(age<0||age>=FADE)continue;for(const [k,v] of Object.entries(D)){score[k]=(score[k]||0)+v*(FADE-age)/FADE;sec[k]=(sec[k]||0)+v}}
  return Object.keys(score).filter(k=>sec[k]>=30).sort((x,y)=>score[y]-score[x]).map(k=>[k,sec[k]]);
 }
-let liveSig='';
+let liveSig='',liveAll=false;
 function drawLive(){
- const by=new Map(files.concat(yt).map(t=>[t.key,t])),l=liveRank().filter(([k])=>by.has(k)).slice(0,10),all_=l.map(([k])=>by.get(k)),sig=l.map(([k,v])=>k+spent(v)).join();
- $('rlive').hidden=!l.length;if(sig===liveSig&&$('rlives').children.length===l.length)return;liveSig=sig;
- $('rlives').replaceChildren(...l.map(([k,v])=>{const t=by.get(k),li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,spent(v)+' en 30 jours'].filter(Boolean).join(' • ');
+ const by=new Map(files.concat(yt).map(t=>[t.key,t])),heard_=liveRank().filter(([k])=>by.has(k)),full=heard_.length>0;let l=heard_.slice(0,10);
+ if(liveAll){ // tous les titres : ceux des 30 derniers jours, puis les autres, les plus écoutés depuis le début d'abord
+  const got=new Set(heard_.map(x=>x[0])),sum={};for(const M of Object.values(allPlays()))for(const [k,[,sec]] of Object.entries(M.t))sum[k]=(sum[k]||0)+sec;
+  l=heard_.concat(shown().filter(t=>!got.has(t.key)).sort((x,y)=>(sum[y.key]||0)-(sum[x.key]||0)||cmp(parts(x).title,parts(y).title)).map(t=>[t.key,0]))}
+ const all_=l.map(([k])=>by.get(k)),sig=liveAll+l.map(([k,v])=>k+(v&&spent(v))).join();
+ $('rlall').textContent=liveAll?'Voir le top 10':'Voir tous les titres';
+ $('rlive').hidden=!full;if(sig===liveSig&&$('rlives').children.length===l.length)return;liveSig=sig;
+ $('rlives').replaceChildren(...l.map(([k,v])=>{const t=by.get(k),li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,v?spent(v)+' en 30 jours':'Pas écouté depuis 30 jours'].filter(Boolean).join(' • ');
   b.className='t';b.append(art(t),x);b.onclick=()=>{setQueue(all_,'Classement en direct');load(t,true)};li.dataset.key=k;li.append(b);return li}));mark();
 }
+$('rlall').onclick=()=>{liveAll=!liveAll;drawLive();if(!liveAll)$('rlive').scrollIntoView()};
 setInterval(()=>{if(!document.hidden&&layers.at(-1)==='recap')drawLive()},5000);
 function drawChart(songOf){
  const hist=lately(),end=hist.at(-1),top5=end?Object.keys(end.rank).slice(0,5).map(songOf):[],box=$('cbox');$('rchart').hidden=false;$('cread').replaceChildren();box.replaceChildren();

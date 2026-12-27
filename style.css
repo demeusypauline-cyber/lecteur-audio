@@ -392,3 +392,5 @@ body.over #toast{bottom:calc(16px + var(--safe))}
 .pyt{margin-right:auto;min-height:40px;padding:0 16px;font-size:14px;gap:8px;background:#ffffff1a;color:#fff}.pyt svg{width:20px;height:20px;flex:none}
 
 .phead{display:flex;align-items:center}.pmerge{margin-left:auto;min-height:40px;padding:0 16px;font-size:14px;gap:8px;background:#ffffff1a;color:#fff}.pmerge svg{width:20px;height:20px;flex:none}#amine .pill{flex:none;min-height:36px;padding:0 14px;font-size:13px}
+
+#rlall{margin:12px auto 0;display:flex;min-height:40px;padding:0 18px;font-size:14px;background:#ffffff1a;color:#fff}
