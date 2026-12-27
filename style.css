@@ -396,3 +396,6 @@ body.over #toast{bottom:calc(16px + var(--safe))}
 #rlall{margin:12px auto 0;display:flex;min-height:40px;padding:0 18px;font-size:14px;background:#ffffff1a;color:#fff}
 
 body.ad #seek,body.ad #bar{opacity:.4}
+
+/* bibliothèque sur deux colonnes : tablette et ordinateur, pas téléphone couché */
+@media(min-width:600px) and (min-height:500px){#llist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}#llist li{min-width:0}}
