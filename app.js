@@ -1126,6 +1126,8 @@ async function* sounds(dir,path=''){
 // Fichier enregistré depuis le lecteur puis retrouvé dans un dossier : même taille et même nom.
 const outName=t=>{const p=parts(t);return [p.artist,p.title].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|]/g,'_')};
 const twinOf=f=>{const name=f.name.replace(/\.[^.]+$/,'').replace(/ \(\d+\)$/,'');return files.some(x=>x.rev&&x.file.size===f.size&&(x.name===name||outName(x)===name))};
+// Le même fichier sous un autre nom, comme « titre (1) ».
+const copyOf=async f=>{for(const x of files)if(x.file.size===f.size)try{if(await sameBytes(x.file,f))return true}catch(e){}return false};
 // Où est passé chaque fichier trouvé : affiché dans les paramètres.
 let tally=json('bilan',null);
 function drawTally(){
@@ -1155,7 +1157,7 @@ async function scan(){
     let f;try{f=await h.getFile()}catch(e){bad.add(at);continue}
     if(!f.size||Date.now()-f.lastModified<8000)continue; // encore en téléchargement
     const key=f.name+'|'+f.size;
-    if(!files.some(x=>x.key===key)&&!twinOf(f)){
+    if(!files.some(x=>x.key===key)&&!twinOf(f)&&!await copyOf(f)){
      // copie complète : l'original peut ensuite être supprimé du téléphone
      try{f=new File([await f.arrayBuffer()],f.name,{type:f.type||'audio/mpeg',lastModified:f.lastModified})}catch(e){bad.add(at);continue}
      const t={key,name:f.name.replace(/\.[^.]+$/,''),file:f,at:Date.now()};
@@ -1187,7 +1189,7 @@ async function eraseOriginals(t,l=originals(t)){
  for(const [w,at] of l)try{
   if(await w.handle.requestPermission({mode:'readwrite'})!=='granted')throw 0;
   const way=at.split('/').filter(Boolean),name=way.pop();let d=w.handle;for(const x of way)d=await d.getDirectoryHandle(x);
-  const f=await(await d.getFileHandle(name)).getFile();if(f.name+'|'+f.size!==t.key)throw {name:'modifié depuis'}; // un autre fichier a pris sa place : on n'y touche pas
+  const f=await(await d.getFileHandle(name)).getFile();if(f.name+'|'+f.size!==t.key&&!(t.rev&&f.size===t.file.size&&await sameBytes(f,t.file)))throw {name:'modifié depuis'}; // un autre fichier a pris sa place : on n'y touche pas
   await d.removeEntry(name);done++;delete w.keys[at];w.seen=w.seen.filter(x=>x!==at);await keepWatch(w);
  }catch(e){if(e?.name==='NotFoundError'){delete w.keys[at];keepWatch(w).catch(()=>{});gone++}else{failed++;why=e?.name||'droit refusé'}}
  return [done,failed,gone,why];
@@ -1215,6 +1217,57 @@ function cleanRow(w,p){
  b.className='set clean';s.textContent=n>1?'Supprimer les '+n+' originaux synchronisés':'Supprimer l’original synchronisé';m.textContent='Du dossier « '+dirName(w,p)+' ». Le lecteur et ton Drive '+(n>1?'les':'le')+' gardent.';s.append(m);b.append(s);
  b.onclick=async()=>{b.disabled=true;await cleanOriginals(w,p);b.disabled=false};return b;
 }
+// ---------- remettre les fichiers du lecteur dans un vrai dossier de cet appareil ----------
+// Chaque musique une seule fois (une ligne = un fichier), et seulement si elle n'est ni dans ce dossier ni dans un dossier suivi.
+let putting=false;
+const plainName=n=>n.replace(/\.[^.]+$/,'').replace(/ \(\d+\)$/,'');
+const realName=t=>{const i=t.key.lastIndexOf('|'),name=t.key.slice(0,i);if(t.file.size===+t.key.slice(i+1))return name; // infos réécrites : « Auteur - Titre »
+ return (outName(t)||plainName(name))+(name.match(/\.\w+$/)||['.mp3'])[0]};
+const sameBytes=async(a,b)=>{ // début, milieu et fin identiques : le même fichier, même renommé
+ for(const at of [0,a.size>>1,Math.max(0,a.size-65536)]){const [x,y]=await Promise.all([a,b].map(async f=>new Uint8Array(await f.slice(at,at+65536).arrayBuffer())));if(x.some((v,i)=>v!==y[i]))return false}
+ return true};
+// have.keys : « nom|taille » ; have.sizes : fichiers par taille ; have.names : taille par nom
+async function onDevice(t,have){
+ if(have.keys.has(t.key)||have.keys.has(plainName(realName(t))+'|'+t.file.size))return true;
+ const p=parts(t);if(p.artist&&p.title&&have.names.get(plain(outName(t)))>=t.file.size/3)return true; // même « Auteur - Titre », autre qualité
+ for(const f of have.sizes.get(t.file.size)||[])try{if(await sameBytes(f,t.file))return true}catch(e){}
+ return false;
+}
+async function putBack(){
+ if(putting)return;
+ let dir;try{dir=await showDirectoryPicker({id:'sortie',mode:'readwrite'})}catch(e){if(e.name!=='AbortError')say('Ce dossier ne peut pas être ouvert : choisis-en un autre.');return}
+ putting=true;$('wout').disabled=true;const show_=t=>$('outstat').textContent=t;let done=0,bad=0,stop='';
+ try{
+  if(await dir.requestPermission({mode:'readwrite'})!=='granted')throw new Error('droit');
+  show_('Recherche des musiques déjà sur cet appareil…');
+  const have={keys:new Set(),sizes:new Map(),names:new Map(),old:new Map()},taken=new Set(),look=async(h,mine_)=>{for await(const [,x] of sounds(h))try{const f=await x.getFile();if(mine_)have.old.set(f.name+'|'+f.size,[...(have.old.get(f.name+'|'+f.size)||[]),[x,f]]);const n=plainName(f.name),k=plain(n);have.keys.add(f.name+'|'+f.size).add(n+'|'+f.size);have.sizes.set(f.size,[...(have.sizes.get(f.size)||[]),f]);have.names.set(k,Math.max(f.size,have.names.get(k)||0))}catch(e){}};
+  await look(dir,true);for await(const n of dir.keys())taken.add(n.toLowerCase());
+  for(const w of watch)try{if(await w.handle.queryPermission({mode:'read'})==='granted')await look(w.handle)}catch(e){}
+  const mine=shown().filter(t=>t.file),l=[];
+  for(const t of mine){let here=false;for(const x of groupOf_(t))if(x.file&&await onDevice(x,have)){here=true;break}if(!here)l.push(t)}
+  // infos YouTube écrites dans le lecteur : l'ancienne version du dossier choisi est remplacée sur place, sous le même nom
+  let fresh=0;const olds=[];for(const t of files)if(t.rev)for(const [h,f] of have.old.get(t.key)||[])if(f.size!==t.file.size||!await sameBytes(f,t.file))olds.push([t,h]);
+  for(const [t,h] of olds){
+   show_('Mise à jour des infos : '+(fresh+1).toLocaleString('fr')+' sur '+olds.length.toLocaleString('fr')+'… Garde le lecteur ouvert.');let out;
+   try{out=await h.createWritable();await out.write(t.file);await out.close();fresh++}catch(x){try{await out?.abort()}catch(y){}if(x.name==='QuotaExceededError'){stop='Il n’y a plus assez de place sur cet appareil. ';break}} // en cas d'échec, l'ancienne version reste entière
+  }
+  const n=l.length,here=mine.length-n;
+  for(const t of stop?[]:l){
+   const name=realName(t),i=name.lastIndexOf('.'),a=i<0?name:name.slice(0,i),e=i<0?'':name.slice(i);let as=name;for(let k=1;taken.has(as.toLowerCase());k++)as=a+' ('+k+')'+e;
+   show_('Téléchargement : '+(done+bad+1).toLocaleString('fr')+' sur '+n.toLocaleString('fr')+'… Garde le lecteur ouvert.');let out,made=false;
+   try{const h=await dir.getFileHandle(as,{create:true});made=true;out=await h.createWritable();await out.write(t.file);await out.close();if((await h.getFile()).size!==t.file.size)throw new Error('incomplet');taken.add(as.toLowerCase());done++}
+   catch(x){
+    try{await out?.abort()}catch(y){}if(made)try{await dir.removeEntry(as)}catch(y){} // pas de morceau de fichier laissé derrière
+    bad++;if(x.name==='QuotaExceededError'){stop='Il n’y a plus assez de place sur cet appareil. ';break}if(x.name==='NotAllowedError'){stop='Chrome a retiré l’accès au dossier. ';break}
+   }
+  }
+  const left=n-done;
+  show_((done?many(done,'musique')+' dans « '+dir.name+' ». ':'')+(fresh?many(fresh,'musique')+' mise'+(fresh>1?'s':'')+' à jour avec les infos YouTube. ':'')+(olds.length>fresh?many(olds.length-fresh,'musique')+' à mettre à jour. ':'')+(here?many(here,'musique')+' déjà sur cet appareil. ':'')+stop+(left?many(left,'musique')+' pas encore '+(left>1?'téléchargées':'téléchargée')+' : touche à nouveau le bouton, il reprendra là.':''));
+  say(left?'Téléchargement incomplet : '+done+' sur '+n+'.':olds.length>fresh?'Mise à jour incomplète : '+fresh+' sur '+olds.length+'.':n||fresh?'Téléchargement terminé.':'Tout est déjà sur cet appareil.');
+ }catch(e){show_(e.message==='droit'?'Chrome n’a pas donné le droit d’écrire dans ce dossier.':'Téléchargement interrompu : touche à nouveau le bouton, il reprendra là.')}
+ putting=false;$('wout').disabled=false;
+}
+$('wout').onclick=putBack;
 const dirName=(w,p)=>p?p.split('/').pop():w.name;
 function dirRow(w,p,changed){
  const l=document.createElement('label'),s=document.createElement('span'),m=document.createElement('small'),i=document.createElement('input'),d=w.dirs[p];
@@ -1227,7 +1280,7 @@ function canDelete(w){
  return [safe,wait];
 }
 function drawWatch(){
- $('wadd').hidden=!window.showDirectoryPicker;$('wno').hidden=!!window.showDirectoryPicker;
+ $('wadd').hidden=!window.showDirectoryPicker;$('wout').hidden=!window.showDirectoryPicker||!files.length;$('wno').hidden=!!window.showDirectoryPicker;
  $('wallow').hidden=!locked.length;$('hallow').hidden=!locked.length||Date.now()-(+get('scan-at')||0)<864e5; // sur l'accueil, un rappel par jour au plus
  if(!scanning)$('wstat').textContent='';drawTally();
  $('wlist').replaceChildren(...watch.flatMap(w=>{
@@ -1255,7 +1308,7 @@ setInterval(()=>{if(!document.hidden&&watch.length)scan()},3e5);
 // Écran gardé allumé pendant un import ou une synchronisation : si l'appareil s'endort, Android met tout en pause.
 let awake=null;
 setInterval(async()=>{
- const busy=scanning||syncBusy;if(!navigator.wakeLock)return;
+ const busy=scanning||syncBusy||putting;if(!navigator.wakeLock)return;
  if(busy&&!awake&&!document.hidden)try{awake=await navigator.wakeLock.request('screen');awake.onrelease=()=>awake=null}catch(e){}
  if(!busy&&awake){awake.release().catch(()=>{});awake=null}
 },4000);
