@@ -241,10 +241,16 @@ function mains(){
  for(const t of files.concat(yt)){const n=splitNames(parts(t).artist||'')[0];if(n)k.mains.add(slug(sameAs(n)))}
  return k.mains;
 }
+// « ElvisPresley » (nom de chaîne collé) s'affiche « Elvis Presley » si un titre de la liste l'écrit ainsi.
+function spaced(n){
+ if(/\s/.test(n)||!/\p{Ll}\p{Lu}/u.test(n))return n;const k=whoIs();
+ if(!k.nice){k.nice=new Map();for(const t of files.concat(yt))for(const x of [...(nameSides(t.name)||[]),t.tag?.artist||t.artist||'']){const y=noAlias(x).replace(/[\s([]+(feat|ft|featuring)\b.*$/i,'').trim();if(/\s/.test(y)){const q=slug(y);if(!k.nice.has(q))k.nice.set(q,y)}}}
+ return k.nice.get(slug(n))||n;
+}
 function artistsOf(t){
  const splits=whoIs().splits,p=parts(t),id=p.artist+'\n'+p.title;let l=splits.get(id);if(l)return l;
  const guest=/(?:^|[\s([])(?:feat|ft|featuring)\.?\s+(.+)$/i.exec(p.title)?.[1].split(/[()[\]|]|\s[-–—]\s|\bprod\b/i)[0]||'',seen=new Set();
- l=[...splitNames(p.artist||''),...splitNames(guest)].map(sameAs).filter((n,i)=>{const k=slug(n);return k&&!seen.has(k)&&(!i||mains().has(k))&&seen.add(k)}); // un second artiste n'est gardé que s'il existe ailleurs dans la liste
+ l=[...splitNames(p.artist||''),...splitNames(guest)].map(n=>spaced(sameAs(n))).filter((n,i)=>{const k=slug(n);return k&&!seen.has(k)&&(!i||mains().has(k))&&seen.add(k)}); // un second artiste n'est gardé que s'il existe ailleurs dans la liste
  splits.set(id,l);return l;
 }
 // Artistes réunis à la main : {nom écrit: {to: nom gardé, name, at}}. « to » vide : séparé de nouveau.
