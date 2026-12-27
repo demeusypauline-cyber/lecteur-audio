@@ -399,7 +399,14 @@ function skip(){
  const t=cur,n=realLength(),early=!won&&heard>0&&n&&heardPart()<.3&&time()/n<.3;
  if(step(1)&&early)score(t,-1);
 }
+// Certaines pubs avancent sous la durée du morceau : on les reconnaît quand l'horloge retombe à zéro toute seule. Leur temps est retiré des écoutes.
+function wasAd(){
+ const d=new Date(),M=plays[monthOf(d)],k=cur.key,cut=(o,key,v)=>{if(o?.[key])o[key]=Math.max(0,o[key]-v)};
+ if(M&&heard>0){cut(M.t[k],1,heard);cut(M.h,d.getHours(),heard);cut(M.d,dayOf(d),heard);cut(M.j?.[dayOf(d)],k,heard);if(counted)cut(M.t[k],0,1);dirty=true}
+ heard=content=0;counted=false;
+}
 function listen(){
+ if(cur?.id&&playing()&&!inAd()&&!won&&posAt>=4&&posAt<=180&&time()<3&&content>0&&Math.abs(content-posAt)<4&&Date.now()-soughtAt>4000)wasAd();
  const now=Date.now(),wall=(now-tickAt)/1000,isOn=!!cur&&playing()&&!inAd();tickAt=now;
  // On compte l'avancée du morceau, pas l'horloge : elle est figée pendant une pub ou un chargement.
  const pos=isOn?time():posAt,moved=pos-posAt,dt=Math.min(wall,moved);posAt=pos;
@@ -696,7 +703,8 @@ const ytOk=()=>cur?.id&&player?.getPlayerState&&player.getVideoData?.()?.video_i
 const playing=()=>cur?.id?!!player?.getPlayerState&&player.getPlayerState()===1:!a.paused;
 const time=()=>cur?.id?(ytOk()?player.getCurrentTime():0):a.currentTime;
 const length=()=>cur?.id?(ytOk()?player.getDuration():0):(isFinite(a.duration)?a.duration:0);
-const seek=s=>{if(!cur)return;const v=Math.max(0,Math.min(length(),s));if(cur.id){if(ytOk())player.seekTo(v,true)}else if(length())a.currentTime=v};
+let soughtAt=0;
+const seek=s=>{if(!cur||inAd())return;soughtAt=Date.now();const v=Math.max(0,Math.min(length(),s));if(cur.id){if(ytOk())player.seekTo(v,true)}else if(length())a.currentTime=v};
 // État média Android : métadonnées complètes et commandes de l'écran verrouillé.
 function syncMediaSession(withMetadata=false){
  if(!('mediaSession'in navigator)||!cur)return;
@@ -706,7 +714,7 @@ function syncMediaSession(withMetadata=false){
    navigator.mediaSession.metadata=new MediaMetadata({title:p.title,artist:p.artist||' ',album:albumOf(cur)||' ',artwork:src?[{src,sizes:'512x512',type:'image/jpeg'}]:[]});
   }
   navigator.mediaSession.playbackState=playing()?'playing':'paused';
-  const d=length(),position=time(),rate=cur.id?(player?.getPlaybackRate?.()||1):(a.playbackRate||1);
+  const ad=inAd(),d=ad?realLength():length(),position=ad?posAt:time(),rate=cur.id?(player?.getPlaybackRate?.()||1):(a.playbackRate||1);
   if(d>0&&Number.isFinite(d)&&Number.isFinite(position))navigator.mediaSession.setPositionState({duration:d,playbackRate:rate,position:Math.max(0,Math.min(d,position))});
  }catch(e){}
 }
@@ -787,8 +795,10 @@ function ui(){
  $('play').classList.toggle('on',p);$('play').setAttribute('aria-label',p?'Pause':'Lecture');
  for(const id of ['mplay','mix','mix2'])icon($(id),p?'pause':'play');
  for(const k of ['artist','album'])icon($(k).querySelector('.pgo'),p&&$(k).group===queue?'pause':'play');
- const t=cur?time():0,n=cur?length():0,v=n?t/n*1000:0;
- $('cur').textContent=fmt(t);$('dur').textContent=fmt(n);$('seek').value=v;$('seek').style.setProperty('--p',v/10+'%');$('bar').style.width=v/10+'%';
+ // pendant une pub, la barre reste où en est la musique
+ const ad=inAd(),t=cur?ad?posAt:time():0,n=cur?ad?realLength():length():0,v=n?t/n*1000:0;
+ $('seek').disabled=ad;document.body.classList.toggle('ad',ad);
+ $('cur').textContent=ad?'Pub':fmt(t);$('dur').textContent=fmt(n);$('seek').value=v;$('seek').style.setProperty('--p',v/10+'%');$('bar').style.width=v/10+'%';
  syncMediaSession();
  place();
 }
