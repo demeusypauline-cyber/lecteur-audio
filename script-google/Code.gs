@@ -31,6 +31,7 @@ function doPost(e) {
     if (!code || q.code !== code) r = { erreur: 'code secret incorrect' };
     else if (q.action === 'likes') r = likes(q.source);
     else if (q.action === 'durees') r = durees(q.ids);
+    else if (q.action === 'chercher') r = chercher(q.texte);
     else if (q.action === 'note') r = { note: YouTube.Videos.getRating(verifier(q.id)).items[0].rating };
     else if (q.action === 'noter') r = noter(q.id, q.note);
     else if (q.action === 'pochette') r = pochette(q.id);
@@ -117,6 +118,16 @@ function durees(ids) {
     });
   }
   return { durees: r, verticales: verticales, bloquees: bloquees };
+}
+
+// Recherche d'un morceau : [id, titre, chaîne, durée en secondes, album]. YouTube en accepte 100 par jour.
+function chercher(texte) {
+  var ids = (YouTube.Search.list('id', { q: String(texte).slice(0, 120), type: 'video', videoCategoryId: '10', maxResults: 10 }).items || []).map(function (x) { return x.id.videoId; });
+  if (!ids.length) return { titres: [] };
+  return { titres: YouTube.Videos.list('snippet,contentDetails', { id: ids.join() }).items.map(function (v) {
+    var d = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(v.contentDetails.duration) || [];
+    return [v.id, v.snippet.title, v.snippet.channelTitle, (d[1] || 0) * 86400 + (d[2] || 0) * 3600 + (d[3] || 0) * 60 + Number(d[4] || 0), album(v.snippet.description)];
+  }) };
 }
 
 // ---------- synchronisation par Drive ----------
