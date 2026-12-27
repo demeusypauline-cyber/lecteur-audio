@@ -842,7 +842,7 @@ function ui(){
  $('mini').hidden=!cur;$('like').hidden=$('mlike').hidden=$('share').hidden=!cur?.id;
  const p=!!cur&&playing();
  $('play').classList.toggle('on',p);$('play').setAttribute('aria-label',p?'Pause':'Lecture');
- for(const id of ['mplay','mix','mix2'])icon($(id),p?'pause':'play');
+ for(const id of ['mplay','mix'])icon($(id),p?'pause':'play');
  for(const k of ['artist','album'])icon($(k).querySelector('.pgo'),p&&$(k).group===queue?'pause':'play');
  // pendant une pub, la barre reste où en est la musique
  const ad=inAd(),t=cur?ad?posAt:time():0,n=cur?ad?realLength():length():0,v=n?t/n*1000:0;
@@ -878,7 +878,9 @@ function swipe(el,down){
  },{passive:true});
 }
 swipe($('mini'));swipe($('stage'),true);
-addEventListener('scroll',()=>$('stick').classList.toggle('show',scrollY>170),{passive:true});
+// Un seul bouton Lecture : il défile avec la page puis reste collé en haut (style.css). Seul le bandeau derrière lui apparaît, en fondu suivant le doigt.
+const band=()=>{const top=parseFloat(getComputedStyle($('mix')).top),v=Math.max(0,Math.min(1,(scrollY-document.querySelector('main>.actions').offsetTop+top)/16+1)),s=$('stick');s.style.opacity=v;s.style.visibility=v?'visible':'hidden';s.querySelector('span').style.opacity=Math.max(0,v*3-2)};
+addEventListener('scroll',band,{passive:true});addEventListener('resize',band);
 $('np').onscroll=place;addEventListener('resize',place);{let w=innerWidth;addEventListener('resize',()=>{if(innerWidth!==w){w=innerWidth;if(layers.includes('recap')){drawRecap();mark()}}})}addEventListener('pagehide',savePos);
 if('mediaSession'in navigator)for(const [k,f] of Object.entries({play:toggle,pause:toggle,previoustrack:()=>step(-1),nexttrack:skip,seekbackward:()=>seek(time()-10),seekforward:()=>seek(time()+10),seekto:d=>seek(d.seekTime)}))try{navigator.mediaSession.setActionHandler(k,f)}catch(e){}
 
@@ -1912,7 +1914,7 @@ $('gear').onclick=()=>{drawTally();drawCounts();show('settings')};
 $('sclose').onclick=back;
 $('nmore').onclick=()=>cur&&sheet(cur);
 // Grand bouton : pause ou reprise s'il y a un titre en cours, sinon lecture de la liste.
-$('mix').onclick=$('mix2').onclick=()=>{
+$('mix').onclick=()=>{
  if(cur&&queue.length)return toggle();
  const r=found();if(!r.length)return;setQueue(r,'Titres likés');load(on('shuf')?pick(r):r[0],true);
 };

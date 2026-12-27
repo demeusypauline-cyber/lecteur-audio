@@ -36,10 +36,10 @@ h1{font-size:26px;font-weight:800;letter-spacing:-.02em;margin:32px 0 2px}
 .toggle{position:relative;color:var(--ink)}
 .toggle[aria-pressed=true]{color:var(--rose)}
 .toggle[aria-pressed=true]::after{content:'';position:absolute;bottom:5px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:currentColor}
-#stick{position:fixed;top:0;left:0;right:0;z-index:1;background:#4a2434;opacity:0;visibility:hidden;transition:opacity .15s}
-#stick.show{opacity:1;visibility:visible}
-#stick>div{height:56px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:700}
-#stick .go{align-self:flex-start;margin-top:28px}
+main>.actions{height:56px;padding-right:64px}
+#mix{position:sticky;top:28px;z-index:1;margin:-64px 0 8px auto}
+#stick{position:fixed;top:0;left:0;right:0;z-index:1;background:#4a2434;opacity:0;visibility:hidden}
+#stick>div{height:56px;padding:0 16px;display:flex;align-items:center;font-size:16px;font-weight:700}
 #old{width:100%;margin:4px 0 12px;padding:12px;border-radius:4px;background:#ffffff24;font-weight:600;font-size:14px}
 #list{list-style:none;margin:0;padding:0}
 #list li{display:flex;align-items:center;content-visibility:auto;contain-intrinsic-size:auto 64px}
@@ -193,7 +193,7 @@ body.vid #settings{padding-bottom:calc(224px + var(--nav) + var(--safe))}
 .hero{flex-direction:row;align-items:flex-end;gap:28px}.hero .hart{width:220px;height:220px}.cards{margin:0 -32px;padding:0 32px 8px}.cards button,.cards .art{width:170px}.cards .art{height:170px}
 main{padding:24px 32px calc(104px + var(--nav) + var(--safe));background-size:100% 420px}
 h1{font-size:48px;margin-top:56px}#count{font-size:15px}
-#stick>div{max-width:none;height:64px;padding:0 32px;font-size:20px}
+#stick>div{max-width:none;height:64px;padding:0 32px;font-size:20px}#mix{top:36px}
 .art,.addrow .sq{width:56px;height:56px}.t{gap:16px}.t .n{font-size:17px}.t .s{font-size:14px}
 #mini{max-width:none;left:16px;right:16px;height:72px;padding:0 16px 0 12px}
 #open{height:72px}#mart{width:52px;height:52px}#mini .n{font-size:15px}#mini .s{font-size:14px}
