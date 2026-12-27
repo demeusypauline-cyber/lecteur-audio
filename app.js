@@ -238,9 +238,13 @@ function splitNames(x,all){
 function artistsOf(t){
  const splits=whoIs().splits,p=parts(t),id=p.artist+'\n'+p.title;let l=splits.get(id);if(l)return l;
  const guest=/(?:^|[\s([])(?:feat|ft|featuring)\.?\s+(.+)$/i.exec(p.title)?.[1].split(/[()[\]|]|\s[-–—]\s|\bprod\b/i)[0]||'',seen=new Set();
- l=[...splitNames(p.artist||''),...splitNames(guest)].filter(n=>{const k=slug(n);return k&&!seen.has(k)&&seen.add(k)});
+ l=[...splitNames(p.artist||''),...splitNames(guest)].map(sameAs).filter(n=>{const k=slug(n);return k&&!seen.has(k)&&seen.add(k)});
  splits.set(id,l);return l;
 }
+// Artistes réunis à la main : {nom écrit: {to: nom gardé, name, at}}. « to » vide : séparé de nouveau.
+let merged=json('artistes',{});
+function sameAs(n){for(let k=0,x;k<9&&(x=merged[slug(n)])?.to&&slug(x.to)!==slug(n);k++)n=x.to;return n}
+function keepMerged(){set('artistes',JSON.stringify(merged));know=null;draw();syncSoon()}
 const mainArtist=t=>artistsOf(t)[0]||'';
 const artistKeys=t=>artistsOf(t).map(slug),artistKey=t=>slug(mainArtist(t)),albumKey=t=>albumOf(t)&&slug_(albumOf(t))+'|'+artistKey(t);
 function groups(kind){
@@ -323,6 +327,7 @@ function drawPage(kind){
  p.querySelector('.rows').replaceChildren(...g.list.map(t=>row(t,g.list,g.name)));
  p.querySelector('.pgo').onclick=()=>{if(cur&&queue===g.list)return toggle();if(g.list.length)start(g.list,g.name)};
  p.group=g.list;
+ if(kind==='artist')p.querySelector('.pmerge').onclick=()=>openArt(g.name);
  p.querySelector('.pyt').onclick=()=>goMusic('music.youtube.com/search?q='+encodeURIComponent(kind==='album'?g.name+' '+g.artist:g.name));
  const al=kind==='artist'?groups('album').filter(x=>x.list.some(t=>artistKeys(t).includes(g.key))):[];
  cards.hidden=!al.length;
@@ -1016,6 +1021,28 @@ function drawJoin(){
 }
 const joinCount=()=>{const n=joinSet.size;$('jok').disabled=!n;$('jok').textContent=n?'Fusionner '+many(n+1,'titre'):'Choisis un ou plusieurs titres'};
 $('jq').oninput=drawJoin;
+// Fusion d'artistes : les noms ressemblants d'abord, ou la recherche. Toujours séparable.
+let artTo='',artSet=new Set();
+function openArt(name){artTo=name;artSet=new Set();$('aq').value='';$('atitle').textContent='Fusionner « '+name+' » avec…';drawArt();show('artsheet');$('alist').scrollTop=0}
+function drawArt(){
+ const q=plain($('aq').value.trim()),me=slug(artTo),l=groups('artist').filter(g=>g.key!==me),words=new Set(plain(artTo).split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>2));
+ const near=g=>(g.key.includes(me)||me.includes(g.key)?50:0)+plain(g.name).split(/[^\p{L}\p{N}]+/u).filter(w=>words.has(w)).length*20;
+ const rows=q?l.filter(g=>plain(g.name).includes(q)):l.map(g=>[g,near(g)]).filter(x=>x[1]).sort((x,y)=>y[1]-x[1]).map(x=>x[0]),on_=l.filter(g=>artSet.has(g.key));
+ const line=(g,name,under_)=>{const x=label_(g?g.list[0]:{key:'',name});x.children[0].textContent=name;x.children[1].textContent=under_;return x};
+ $('amine').replaceChildren(...Object.values(merged).filter(x=>x.to&&slug(sameAs(x.name))===me).map(x=>{
+  const li=document.createElement('li'),d=document.createElement('div'),b=document.createElement('button');d.className='t';d.append(line(null,x.name,'Fusionné'));b.className='pill';b.textContent='Séparer';b.setAttribute('aria-label','Séparer '+x.name);
+  b.onclick=()=>{merged[slug(x.name)]={to:'',name:x.name,at:Date.now()};keepMerged();drawArt();say('« '+x.name+' » est de nouveau à part.')};li.append(d,b);return li}));
+ $('alist').replaceChildren(...on_.concat(rows.filter(g=>!artSet.has(g.key)).slice(0,50)).map(g=>{
+  const li=document.createElement('li'),b=document.createElement('label'),i=document.createElement('input'),a_=art(face(g));a_.classList.add('round');b.className='t set';i.type='checkbox';i.checked=artSet.has(g.key);
+  i.onchange=()=>{i.checked?artSet.add(g.key):artSet.delete(g.key);artCount()};b.append(a_,line(g,g.name,many(g.list.length,'titre')),i);li.append(b);return li}));
+ $('anone').hidden=rows.length+on_.length>0;artCount();
+}
+const artCount=()=>{const n=artSet.size;$('aok').disabled=!n;$('aok').textContent=n?'Fusionner '+many(n+1,'artiste'):'Choisis un ou plusieurs artistes'};
+$('aq').oninput=drawArt;
+$('aok').onclick=async()=>{
+ const l=groups('artist').filter(g=>artSet.has(g.key)),at=Date.now();$('aok').disabled=true;if(merged[slug(artTo)]?.to)merged[slug(artTo)]={to:'',name:artTo,at};
+ for(const g of l)merged[g.key]={to:artTo,name:g.name,at};pageKey.artist=slug(artTo);await back();keepMerged();say(many(l.length+1,'artiste')+' réunis sous « '+artTo+' ».');
+};
 $('jok').onclick=async()=>{const l=[joinTo,...joinSet];$('jok').disabled=true;const m=await joinAll(l);await back();say(l.length+' titres réunis sur la ligne « '+parts(m).title+' ».')};
 $('fadd').onclick=async()=>{const t=groupOf(fused)[0];await back();openJoin(t)};
 
@@ -1481,13 +1508,15 @@ async function syncAll(){
 async function syncStats(){
  saveplays();const key=toShared(),noms={},m={},round=(k,v)=>typeof v==='number'?Math.round(v):v;
  for(const k in playNames)noms[key(k)]=playNames[k];for(const k in mult)m[key(k)]=mult[k];
- const data={v:1,liens:links,nom:deviceName,plays:JSON.parse(JSON.stringify(addPlays({},plays,key),round)),noms,mult:m},text=JSON.stringify(data);
+ const data={v:1,liens:links,artistes:merged,nom:deviceName,plays:JSON.parse(JSON.stringify(addPlays({},plays,key),round)),noms,mult:m},text=JSON.stringify(data);
  const r=await ask('synchro',{appareil:device,vus:Object.fromEntries(Object.entries(others).map(([id,x])=>[id,x.version])),...(text!==sentStats&&{donnees:data})});
  sentStats=text;
  const done=json('sync-mult',{}),local=toLocal();let fresh=false,joinedNow=false;
  for(const a of r.autres){
   if(!a.donnees)continue;fresh=true;
   others[a.id]={version:a.version,nom:a.donnees.nom,plays:a.donnees.plays};
+  let who_=false;for(const [k,x] of Object.entries(a.donnees.artistes||{}))if(!merged[k]||x.at>merged[k].at){merged[k]=x;who_=true}
+  if(who_){set('artistes',JSON.stringify(merged));know=null;draw()}
   for(const [k,x] of Object.entries(a.donnees.liens||{}))if(!links[k]||x.at>links[k].at){links[k]=x;joinedNow=true} // le geste le plus récent gagne
   // on n'applique que ce qui a changé depuis la dernière fois
   const seen=done[a.id]||={};
