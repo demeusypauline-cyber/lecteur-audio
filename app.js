@@ -1009,8 +1009,14 @@ const linked=()=>!!(script_()||token);
 const ANSWER={likes:'titres',durees:'durees',chercher:'titres',synchro:'autres',lecture:'autres',fichiers:'fichiers',ouvrir:'adresse',lire:'morceau'};
 async function ask(action,data){
  // Sans en-tête particulier : Apps Script n'accepte que les requêtes simples.
- const r=await fetch(get('gs-url'),{method:'POST',body:JSON.stringify({...data,action,code:get('gs-code')})});
- let j;try{j=await r.json()}catch(e){throw new Error('le script ne répond pas comme prévu (vérifie son adresse et son déploiement)')}
+ // Google renvoie parfois une page d'erreur passagère : on réessaie deux fois (sauf l'envoi d'un morceau, qui ne doit pas partir deux fois).
+ let j,page='',n=0,ok=false;
+ for(const wait of action==='envoyer'?[0]:[0,3000,8000]){
+  if(wait)await new Promise(r=>setTimeout(r,wait));
+  const r=await fetch(get('gs-url'),{method:'POST',body:JSON.stringify({...data,action,code:get('gs-code')})}),x=await r.text();n=r.status;
+  try{j=JSON.parse(x);ok=true;break}catch(e){const d=new DOMParser().parseFromString(x,'text/html');d.querySelectorAll('script,style').forEach(e=>e.remove());page=(d.body?.textContent||d.title||'').replace(/\s+/g,' ').trim().slice(0,160)}
+ }
+ if(!ok)throw new Error('Google a répondu par une page d’erreur (« '+action+' », '+n+') : '+(page||'page vide'));
  if(j?.erreur)throw new Error(j.erreur);
  if(!j||typeof j!=='object'||ANSWER[action]&&!(ANSWER[action] in j))throw Object.assign(new Error('cette adresse ne répond pas comme le script du lecteur (« '+action+' » → '+(j&&typeof j==='object'?Object.keys(j).slice(0,4).join(', ')||'vide':typeof j)+')'),{wrong:true});
  return j;
