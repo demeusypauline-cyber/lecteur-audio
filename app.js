@@ -1365,9 +1365,11 @@ const infosOf=t=>({key:t.key,name:t.name,at:t.at||0,rev:t.rev,engraved:t.engrave
 const PART=3*1024*1024;
 const to64=blob=>new Promise((ok,ko)=>{const f=new FileReader();f.onload=()=>ok(f.result.slice(f.result.indexOf(',')+1));f.onerror=ko;f.readAsDataURL(blob)});
 const from64=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
+let part=0; // taille des morceaux envoyés : 3 Mo, ou 256 Ko si les gros envois sont refusés
 async function sendFile(t){
+ const size=part||PART;
  const {file,rev,drive:old}=t,{adresse}=await ask('ouvrir',{infos:infosOf(t),taille:file.size,mime:file.type});let id;
- for(let k=0;k<file.size;k+=PART)id=(await ask('envoyer',{adresse,debut:k,total:file.size,morceau:await to64(file.slice(k,k+PART))})).id;
+ for(let k=0;k<file.size;k+=size)try{id=(await ask('envoyer',{adresse,debut:k,total:file.size,morceau:await to64(file.slice(k,k+size))})).id}catch(e){if(file.size>262144)part=262144;throw new Error(e.message+' [morceau de '+Math.ceil(Math.min(size,file.size-k)/1024)+' Ko]')}
  if(!id)throw new Error('fichier mal envoyé');
  if(!files.includes(t)){await ask('supprimer',{id});return}
  t.drive=id;t.dirty=t.rev!==rev;await saveFile(t);if(old&&old!==id)await ask('supprimer',{id:old}).catch(()=>{});
@@ -1419,7 +1421,7 @@ async function syncFiles(){
   i++;
   for(const wait of [0,5000]){
    if(wait)await new Promise(r=>setTimeout(r,wait));status(text+' du fichier '+i+' sur '+n+'…');
-   try{if(await f()===false)later++;miss=0;return}catch(e){if(wait){if(++miss>2||e.wrong||old_(e)||/pas assez de place/.test(e.message))throw e;later++}}
+   try{if(await f()===false)later++;miss=0;return}catch(e){if(wait){if(++miss>2||old_(e)||/pas assez de place/.test(e.message))throw e;later++}}
   }
  };
  for(const t of up)await one('Envoi',()=>sendFile(t));
