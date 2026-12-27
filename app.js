@@ -515,28 +515,33 @@ function drawLive(){
 }
 setInterval(()=>{if(!document.hidden&&layers.at(-1)==='recap')drawLive()},5000);
 function drawChart(){
- const lib=new Map(files.concat(yt).map(t=>[t.key,t])),now5=moment_().slice(0,5).map(x=>x[0]),hist=now5.length?lately():[],top5=now5.map(k=>lib.get(k)),box=$('cbox');$('rchart').hidden=false;$('cread').replaceChildren();box.replaceChildren();chartFive=now5.join();
+ const lib=new Map(files.concat(yt).map(t=>[t.key,t])),now5=moment_().slice(0,5).map(x=>x[0]),hist=now5.length?lately():[],end=hist.at(-1),top5=now5.map(k=>lib.get(k)),box=$('cbox');$('rchart').hidden=false;$('cread').replaceChildren();box.replaceChildren();chartFive=now5.join();
  const day=(d,o={day:'numeric',month:'short'})=>new Date(d+'T12:00').toLocaleDateString('fr',o),soon=day(nextChart(),{weekday:'long',day:'numeric',month:'long'});
  if(!top5.length){$('chint').textContent='Aucune écoute cette semaine.';return}
- $('chint').textContent='Tes 5 premières musiques du moment. '+(dayNo(dayOf(new Date()))<chart0?'Leur évolution se dessinera à partir du ':'Prochain point : ')+soon+'.';
+ $('chint').textContent='Tes 5 premières musiques du moment. Plus c’est haut, plus tu les as écoutées sur 7 jours. '+(dayNo(dayOf(new Date()))<chart0?'Leur évolution se dessinera à partir du ':'Prochain point : ')+soon+'.';
  const keys=top5.map(t=>t.key),names=top5.map(t=>parts(t).title);
  for(const k of [...inkOf.keys()])if(!keys.includes(k))inkOf.delete(k);
  for(const k of keys)if(!inkOf.has(k))inkOf.set(k,INKS.find(c=>![...inkOf.values()].includes(c)));
  if(!keys.includes(chartPick))chartPick='';
- const ROW=48,MAX=5,PIC=36,W=box.clientWidth,lab=Math.min(200,Math.round(W*.3)),x0=24,x1=W-lab-PIC/2-8,H=ROW*MAX+22,x=i=>i===hist.length-1?x1:x0+6+(x1-PIC/2-18-x0)*i/Math.max(1,hist.length-2),y=r=>ROW*(r-.5);
+ // Hauteur = temps écouté sur 7 jours. Repères ronds : 3 à 5 lignes selon le plus grand temps.
+ const val=(h,k)=>(h.score[k]||0)/60,most=Math.max(1,...hist.flatMap(h=>keys.map(k=>val(h,k)))),step=[1,2,5,10,15,30,60,120,180,300,600,1200,3000,6000].find(m=>most/m<=4)||most,top_=Math.ceil(most/step)*step;
+ const PIC=36,GAP=42,Y0=20,Y1=250,W=box.clientWidth,lab=Math.min(200,Math.round(W*.3)),x0=52,xp=W-lab-PIC/2-8,x1=xp-PIC/2-14,H=Y1+38;
+ const x=i=>hist.length>1?x0+6+(x1-x0-6)*i/(hist.length-1):x1,y=m=>Y1-(Y1-Y0)*m/top_,clock=m=>m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+String(m%60).padStart(2,'0'):'');
+ // Photos à la hauteur de leur point ; trop proches, elles s'écartent juste assez pour rester lisibles.
+ const at_=keys.map(k=>y(val(end,k)));for(let i=1;i<at_.length;i++)at_[i]=Math.max(at_[i],at_[i-1]+GAP);
+ for(let i=at_.length-1,low=Y1;i>=0;i--,low-=GAP)at_[i]=Math.min(at_[i],low);
  const el=(n,a,p)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',n);for(const k in a)e.setAttribute(k,a[k]);p?.append(e);return e};
  const svg=el('svg',{width:W,height:H,role:'img','aria-label':'Classement de '+names.map((n,i)=>n+', '+(i+1)).join(' ; ')});
 
- for(let r=1;r<=MAX;r++){el('line',{class:'grid',x1:x0,x2:x1,y1:y(r),y2:y(r)},svg);el('text',{x:x0-8,y:y(r)+4,'text-anchor':'end'},svg).textContent=r}
+ for(let m=0;m<=top_;m+=step){el('line',{class:'grid',x1:x0,x2:x1,y1:y(m),y2:y(m)},svg);el('text',{x:x0-8,y:y(m)+4,'text-anchor':'end'},svg).textContent=clock(m)}
  if(hist.length>1)el('text',{x:x0,y:H-2},svg).textContent=day(hist[0].day);el('text',{x:x1,y:H-2,'text-anchor':'end'},svg).textContent=day(hist.at(-1).day);
- el('rect',{x:0,y:0,width:W,height:ROW*MAX},el('clipPath',{id:'cclip'},svg)); // hors du top 5, la ligne passe sous le bord
- const cross=el('line',{class:'cross',y1:0,y2:ROW*MAX,visibility:'hidden'},svg);
+ const cross=el('line',{class:'cross',y1:0,y2:Y1,visibility:'hidden'},svg);
  const lines=keys.map((k,i)=>{
-  const g_=el('g',{'clip-path':'url(#cclip)'},svg);let d='';
-  let py=0;hist.forEach((h,n)=>{const X=x(n),Y=y(Math.min(h.rank[k]||99,MAX+1)),m=n&&(x(n-1)+X)/2;d+=n?'C'+m.toFixed(1)+' '+py+' '+m.toFixed(1)+' '+Y+' '+X.toFixed(1)+' '+Y:'M'+X.toFixed(1)+' '+Y;py=Y}); // courbe douce qui passe exactement par chaque place
+  const g_=el('g',{},svg);let d='';
+  let py=0;hist.forEach((h,n)=>{const X=x(n),Y=y(val(h,k)).toFixed(1),m=n&&(x(n-1)+X)/2;d+=n?'C'+m.toFixed(1)+' '+py+' '+m.toFixed(1)+' '+Y+' '+X.toFixed(1)+' '+Y:'M'+X.toFixed(1)+' '+Y;py=Y}); // courbe douce qui passe exactement par chaque temps
   
-  el('path',{d,stroke:inkOf.get(k)},g_);hist.forEach((h,n)=>{if(h.rank[k]<=MAX)el('circle',{cx:x(n),cy:y(h.rank[k]),r:3,fill:inkOf.get(k)},g_)});
-  const b=document.createElement('button'),n=document.createElement('span');n.textContent=names[i];b.append(art(top5[i]),n);b.style.cssText='top:'+(y(i+1)-PIC/2)+'px;left:'+(x1-PIC/2)+'px;--ink:'+inkOf.get(k);b.onclick=()=>{chartPick=chartPick===k?'':k;light()};box.append(b);
+  el('path',{d,stroke:inkOf.get(k)},g_);hist.forEach((h,n)=>{if(h.score[k])el('circle',{cx:x(n),cy:y(val(h,k)),r:3,fill:inkOf.get(k)},g_)});el('path',{class:'lead',d:'M'+x1+' '+y(val(end,k))+'L'+(xp-PIC/2)+' '+at_[i],stroke:inkOf.get(k)},g_);
+  const b=document.createElement('button'),n=document.createElement('span');n.textContent=names[i];b.append(art(top5[i]),n);b.style.cssText='top:'+(at_[i]-PIC/2)+'px;left:'+(xp-PIC/2)+'px;--ink:'+inkOf.get(k);b.onclick=()=>{chartPick=chartPick===k?'':k;light()};box.append(b);
   return [k,g_,b];
  });
  const light=()=>{for(const [k,g_,b] of lines){const off=!!chartPick&&chartPick!==k;g_.classList.toggle('dim',off);b.classList.toggle('dim',off);b.setAttribute('aria-pressed',chartPick===k)}};
