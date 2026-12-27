@@ -279,7 +279,7 @@ let libKind=(get('lib')||'artist').replace('swap','rank'),libSort=get('lsort')||
 const pageKey={artist:'',album:''};
 function drawLib(){
  $('cart').setAttribute('aria-pressed',libKind==='artist');$('calb').setAttribute('aria-pressed',libKind==='album');$('crank').setAttribute('aria-pressed',libKind==='rank');$('cno').setAttribute('aria-pressed',libKind==='no');
- $('lsort').hidden=libKind==='rank'||libKind==='no';$('lplay').hidden=libKind!=='rank';$('llist').classList.toggle('rank',libKind==='rank');
+ $('lsort').hidden=libKind==='rank'||libKind==='no';$('lplay').hidden=$('lspan').hidden=libKind!=='rank';$('llist').classList.toggle('rank',libKind==='rank');
  if(libKind==='rank')return drawRank();
  if(libKind==='no')return drawNo();
  const q=plain($('lq').value.trim()),every=groups(libKind),l=every.filter(g=>!q||plain(g.name+' '+g.artist).includes(q));
@@ -307,13 +307,22 @@ function drawNo(){
  $('lempty').children[0].textContent=q?'Aucun résultat':'Aucun titre indisponible';
  $('lempty').children[1].textContent=q?'Vérifie l’orthographe.':'Les titres que YouTube refuse de lire ici seront rangés dans cette page.';
 }
+// Même note, sur deux périodes : « moyen » = réactions datées des 3 derniers mois (départ à 100), « long » = la note de toujours.
+const MONTHS3=91;let rankSpan=get('rank-span')||'long';
+function midNote(){
+ const n=dayNo(dayOf(new Date())),m={};
+ for(const [d,D] of turns())if(n-d>=0&&n-d<MONTHS3)for(const [k,[f,,s]] of Object.entries(D))m[k]=(m[k]??1)*1.2**f*.8**s;
+ return t=>(under.get(t.key)||[]).reduce((x,u)=>x*(m[u.key]??1),100*(m[t.key]??1));
+}
 function drawRank(){
+ const long=rankSpan!=='mid',note_=long?noteOf:midNote(),text=n=>'Note '+n.toLocaleString('fr',{maximumFractionDigits:n<10?1:0});
+ for(const b of $('lspan').children)b.setAttribute('aria-pressed',(b.dataset.s==='long')===long);
  const q=plain($('lq').value.trim()),every_=Object.values(allPlays()),plays_=k=>every_.reduce((x,M)=>x+(M.t[k]?.[1]||0),0);
- const l=shown().map(t=>[t,noteOf(t),plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
- const order=l.map(x=>x[0]),places=[];l.forEach((x,i)=>places.push(i&&noteText(x[0])===noteText(l[i-1][0])?places[i-1]:i+1)); // même note affichée : même numéro (1, 1, 3)
+ const l=shown().map(t=>[t,note_(t),plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
+ const order=l.map(x=>x[0]),places=[];l.forEach((x,i)=>places.push(i&&text(x[1])===text(l[i-1][1])?places[i-1]:i+1)); // même note affichée : même numéro (1, 1, 3)
  const seen_=l.map((x,i)=>[...x,places[i],i<10]).filter(([t])=>!q||plain(parts(t).title+' '+parts(t).artist).includes(q));
  $('lcount').textContent=many(l.length,'titre')+' • +20 % si tu écoutes 80 %, −20 % si tu passes avant 30 %';
- $('llist').replaceChildren(...seen_.map(([t,n,,place,top])=>{const li=row(t,order,'Classement');li.style.counterSet='r '+place;li.querySelector('.s').textContent=[parts(t).artist,noteText(t)].filter(Boolean).join(' • ');
+ $('llist').replaceChildren(...seen_.map(([t,n,,place,top])=>{const li=row(t,order,'Classement');li.style.counterSet='r '+place;li.querySelector('.s').textContent=[parts(t).artist,text(n)].filter(Boolean).join(' • ');
   // les 10 premiers : un titre YouTube peut être remplacé par un fichier d'un toucher (le partage reste dans le menu)
   if(top&&t.id){li.querySelector('.sh')?.remove();li.lastChild.before(btn('x sw','Choisir un fichier pour '+parts(t).title,'swap',()=>{swapOut=t;swapOn=playing();$('swapfile').click()}))}
   return li}));
@@ -467,8 +476,10 @@ const times=n=>n>=1?Math.floor(n).toLocaleString('fr')+(n>=2?' écoutes':' écou
 // Les secondes ne servent qu'à départager.
 function turns(){
  const dur=new Map(files.concat(yt).map(t=>[t.key,t.dur])),out=new Map();
- for(const M of Object.values(allPlays()))for(const [d,D] of Object.entries(M.j||{})){
-  const x={};for(const [k,v] of Object.entries(D)){const n=dur.get(k)>20?dur.get(k):210,noted=['f','s','p'].some(L=>M[L]?.[d]?.[k]);x[k]=[noted?M.f?.[d]?.[k]||0:Math.floor(v/n+.2),v]}out.set(dayNo(d),x)}
+ for(const M of Object.values(allPlays()))for(const d of new Set([...Object.keys(M.j||{}),...Object.keys(M.s||{})])){const D=M.j?.[d]||{};
+  const x={};for(const [k,v] of Object.entries(D)){const n=dur.get(k)>20?dur.get(k):210,noted=['f','s','p'].some(L=>M[L]?.[d]?.[k]);x[k]=[noted?M.f?.[d]?.[k]||0:Math.floor(v/n+.2),v,0]}
+  for(const [k,v] of Object.entries(M.s?.[d]||{}))(x[k]||=[0,0,0])[2]=v;
+  out.set(dayNo(d),x)}
  return out;
 }
 let chart0=dayNo('2027-01-03'); // premier classement (choix de Pauline : avant, il n'y a pas assez d'écoutes)
@@ -1814,6 +1825,7 @@ for(const b of $('sortsheet').querySelectorAll('button'))b.onclick=()=>{
 $('sortb').onclick=()=>{sorting='likes';showSort();show('sortsheet')};
 $('lsort').onclick=()=>{sorting='lib';showSort();show('sortsheet')};
 $('lq').oninput=()=>{drawLib();mark()};
+for(const b of $('lspan').children)b.onclick=()=>{rankSpan=b.dataset.s;set('rank-span',rankSpan);drawLib();mark();$('lib').scrollTop=0};
 for(const [id,k] of [['cart','artist'],['calb','album'],['crank','rank'],['cno','no']])$(id).onclick=()=>{libKind=k;set('lib',k);drawLib();mark();$('lib').scrollTop=0};
 $('lsync').onclick=()=>$('sync').click();
 $('tlikes').onclick=async()=>{if(!layers.length)scrollTo({top:0,behavior:'smooth'});while(layers.length)await back()};
