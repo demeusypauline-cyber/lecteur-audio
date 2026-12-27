@@ -843,7 +843,7 @@ async function lookUp(){
   const n=new Date();n.setUTCHours(8,30,0,0);if(n<=Date.now())n.setUTCDate(n.getUTCDate()+1);
   set('cherche-pause',/quota/i.test(e.message)?+n:Date.now()+(old_(e)?6*36e5:6e5));set('cherche-etat',/quota/i.test(e.message)?'limite':old_(e)?'script':'');
  }
- looking=false;if(found){draw();engraveAll();syncSoon();say(found>1?found+' fichiers complétés avec leurs infos YouTube.':'1 fichier complété avec ses infos YouTube.')}
+ looking=false;if(found)drawTally();if(found){draw();engraveAll();syncSoon();say(found>1?found+' fichiers complétés avec leurs infos YouTube.':'1 fichier complété avec ses infos YouTube.')}
  drawLook();
 }
 function drawLook(){
@@ -1005,11 +1005,15 @@ const seconds=d=>{const m=/P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec
 // ---------- script Google personnel : même chose, sans reconnexion ----------
 const script_=()=>get('gs-url')&&get('gs-code');
 const linked=()=>!!(script_()||token);
+// Ce que chaque réponse doit contenir : sinon l'adresse mène à un autre script, ou son code est incomplet.
+const ANSWER={likes:'titres',durees:'durees',chercher:'titres',synchro:'autres',lecture:'autres',fichiers:'fichiers',ouvrir:'adresse',lire:'morceau'};
 async function ask(action,data){
  // Sans en-tête particulier : Apps Script n'accepte que les requêtes simples.
  const r=await fetch(get('gs-url'),{method:'POST',body:JSON.stringify({...data,action,code:get('gs-code')})});
  let j;try{j=await r.json()}catch(e){throw new Error('le script ne répond pas comme prévu (vérifie son adresse et son déploiement)')}
- if(j.erreur)throw new Error(j.erreur);return j;
+ if(j?.erreur)throw new Error(j.erreur);
+ if(!j||typeof j!=='object'||ANSWER[action]&&!(ANSWER[action] in j))throw Object.assign(new Error('cette adresse ne répond pas comme le script du lecteur (« '+action+' » → '+(j&&typeof j==='object'?Object.keys(j).slice(0,4).join(', ')||'vide':typeof j)+')'),{wrong:true});
+ return j;
 }
 // Une source des J'aime : [titres {id, name, artist, thumb}, indisponibles, reçus, annoncés]
 async function likesOf(source,path,params){
@@ -1327,7 +1331,7 @@ async function syncAll(){
  syncBusy=true;syncAt=Date.now();
  try{await syncStats();const wait=await syncFiles();
   drawWatch();status('Synchronisé à '+new Date().toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'})+(wait?' • '+wait:''));
- }catch(e){status(old_(e)?'Synchronisation : le script Google est à mettre à jour.':'Synchronisation interrompue : '+e.message)}
+ }catch(e){if(e.wrong)$('gsf').hidden=false;status(old_(e)?'Synchronisation : le script Google est à mettre à jour.':'Synchronisation interrompue : '+e.message)}
  syncBusy=false;if(again_){again_=false;syncSoon()}
 }
 async function syncStats(){
@@ -1465,16 +1469,45 @@ document.addEventListener('visibilitychange',auto);
  },{passive:true});
  document.addEventListener('touchcancel',()=>{if(y!==null&&far)say('');y=null},{passive:true});
 }
-const showLinked=()=>{const y=!!script_();$('oldkey').hidden=y;$('gsoff').hidden=!y;$('gsf').hidden=y;$('gsok').hidden=!y};
+const showLinked=()=>{const y=!!script_();$('oldkey').hidden=y;$('gsoff').hidden=!y;$('gsf').hidden=y;$('gsok').hidden=!y;$('gson').hidden=y||!json('gs-avant',null)};
+// Deuxième copie de la connexion, dans une autre mémoire du navigateur : si la première disparaît sans que Pauline ait déconnecté, elle est remise.
+const spare=(mode,f)=>new Promise(ok=>{try{const r=indexedDB.open('connexion',1);r.onupgradeneeded=()=>r.result.createObjectStore('c');r.onerror=()=>ok();r.onsuccess=()=>{const d=r.result,q=f(d.transaction('c',mode).objectStore('c'));q.onsuccess=()=>{ok(q.result);d.close()};q.onerror=()=>{ok();d.close()}}}catch(e){ok()}});
+const keepScript=()=>{if(script_()){const x=[get('gs-url'),get('gs-code')];set('gs-avant',JSON.stringify(x));return spare('readwrite',o=>o.put(x,'script'))}};
+async function healScript(){
+ if(script_())return keepScript();
+ const x=await spare('readonly',o=>o.get('script'));if(!x||script_())return;
+ set('gs-url',x[0]);set('gs-code',x[1]);keepScript();showLinked();say('Connexion au script rétablie.');sync();syncAll();
+}
+healScript();setInterval(()=>{if(!document.hidden)healScript()},6e4); // dernière connexion réussie : se reconnecter ne demande plus de tout recoller
+// Connexion : l'adresse et le code ne sont gardés que si le script répond.
+async function link(u,c){
+ const was=[get('gs-url')||'',get('gs-code')||''];
+ say('Connexion au script…');set('gs-url',u);set('gs-code',c);
+ // deux demandes : la connexion n'est gardée que si les deux réponses sont les bonnes
+ return ask('durees',{ids:[]}).then(()=>ask('fichiers',{})).then(()=>{keepScript();$('gsurl').value=$('gscode').value='';showLinked();sync();oldScript=false;syncAll();tellNow()},
+  x=>{set('gs-url',was[0]);set('gs-code',was[1]);showLinked();if(x.wrong)$('gsf').hidden=false;say('Connexion impossible : '+x.message)});
+}
 $('gsf').onsubmit=e=>{
  e.preventDefault();const u=$('gsurl').value.trim(),c=$('gscode').value.trim();
  if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u))return say('L’adresse doit commencer par https://script.google.com/macros/s/ et finir par /exec');
  if(!c)return say('Colle aussi le code secret.');
- say('Connexion au script…');set('gs-url',u);set('gs-code',c);
- ask('durees',{ids:[]}).then(()=>{$('gsurl').value=$('gscode').value='';showLinked();sync();oldScript=false;syncAll();tellNow()},
-  x=>{set('gs-url','');set('gs-code','');say('Connexion impossible : '+x.message)});
+ link(u,c);
 };
-$('gsoff').onclick=()=>{set('gs-url','');set('gs-code','');showLinked();say('Script déconnecté')};
+$('gson').onclick=()=>{const [u,c]=json('gs-avant',['','']);link(u,c)};
+// Déconnecter demande deux touchers, pour ne pas le faire par erreur.
+let offAt=0;const offText=(a,b)=>{$('gsoff').firstChild.firstChild.data=a;$('gsoff').querySelector('small').textContent=b},offIdle=()=>{offAt=0;offText('Déconnecter le script','Arrête la synchronisation sur cet appareil')};
+$('gsoff').onclick=()=>{
+ if(Date.now()-offAt>6000){offAt=Date.now();offText('Toucher encore pour déconnecter','La synchronisation s’arrêtera sur cet appareil');setTimeout(()=>{if(Date.now()-offAt>=5900)offIdle()},6000);return}
+ if(Date.now()-offAt<400)return; // double toucher involontaire
+ offIdle();keepScript();spare('readwrite',o=>o.delete('script'));set('gs-url','');set('gs-code','');showLinked();say('Script déconnecté. « Reconnecter le script » le remet en un toucher.');
+};
+// Mémoire protégée : sans cela, Chrome peut effacer les musiques quand l'appareil manque de place.
+async function protect(){
+ if(!navigator.storage?.persist)return;
+ const ok=await navigator.storage.persisted()||await navigator.storage.persist();
+ $('safe').textContent=ok?'Protégée : Chrome ne l’efface pas tout seul.':'Pas encore protégée : si l’appareil manque de place, Chrome peut l’effacer. Installe le lecteur sur l’écran d’accueil et garde tes MP3 d’origine.';
+}
+protect().catch(()=>{});
 showLinked();
 // Préchargé pour que la fenêtre Google s'ouvre directement au toucher.
 let gis=null;const loadGis=()=>gis||(gis=script('https://accounts.google.com/gsi/client').catch(()=>{gis=null}));
