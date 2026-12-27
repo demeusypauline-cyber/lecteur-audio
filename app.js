@@ -469,8 +469,8 @@ function history_(sum,keep){
  return out;
 }
 // Musiques du moment : temps d'écoute des 7 derniers jours (choix de Pauline).
-// Le graphique suit les 5 premières : un point tous les 3 jours (journées terminées), et un dernier point en direct.
-const FADE=7,EVERY=3,POINTS=11,noon=n=>new Date(n*864e5).toISOString().slice(0,10),dayNo=d=>Math.floor(Date.parse(d+'T12:00Z')/864e5);
+// Le graphique suit les 5 premières : un point par jour sur 30 jours (journées terminées), et un dernier point en direct.
+const FADE=7,EVERY=1,POINTS=31,noon=n=>new Date(n*864e5).toISOString().slice(0,10),dayNo=d=>Math.floor(Date.parse(d+'T12:00Z')/864e5);
 // Écoutes entières de chaque jour. Avant la version 95 elles n'étaient pas notées : on les déduit du temps écouté (80 % de la durée = 1).
 // Les secondes ne servent qu'à départager.
 function turns(){
@@ -520,7 +520,7 @@ function drawChart(){
  const lib=new Map(files.concat(yt).map(t=>[t.key,t])),now5=moment_().slice(0,5).map(x=>x[0]),hist=now5.length?lately():[],end=hist.at(-1),top5=now5.map(k=>lib.get(k)),box=$('cbox');$('rchart').hidden=false;$('cread').replaceChildren();box.replaceChildren();chartFive=now5.join();
  const day=(d,o={day:'numeric',month:'short'})=>new Date(d+'T12:00').toLocaleDateString('fr',o),soon=day(nextChart(),{weekday:'long',day:'numeric',month:'long'});
  if(!top5.length){$('chint').textContent='Aucune écoute cette semaine.';return}
- $('chint').textContent='Tes 5 premières musiques du moment. Plus c’est haut, plus tu les as écoutées sur 7 jours. '+(dayNo(dayOf(new Date()))<chart0?'Leur évolution se dessinera à partir du ':'Prochaine mise à jour : ')+soon+'.';
+ $('chint').textContent='Tes 5 premières musiques du moment. Plus c’est haut, plus tu les as écoutées sur 7 jours. '+(dayNo(dayOf(new Date()))<chart0?'Leur évolution se dessinera à partir du '+soon+'.':'Mis à jour tous les jours.');
  const keys=top5.map(t=>t.key),names=top5.map(t=>parts(t).title);
  for(const k of [...inkOf.keys()])if(!keys.includes(k))inkOf.delete(k);
  for(const k of keys)if(!inkOf.has(k))inkOf.set(k,INKS.find(c=>![...inkOf.values()].includes(c)));
