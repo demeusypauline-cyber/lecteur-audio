@@ -14,7 +14,7 @@ addEventListener('unhandledrejection',e=>say('Erreur : '+(e.reason?.message||'in
 
 // Écrans superposés : le bouton Retour d'Android ferme celui du dessus.
 const layers=[],TABS=['lib','recap'];let closed=null;
-const menuOpen=()=>['sheet','sortsheet','fileq','pairsheet','fusesheet','joinsheet'].includes(layers.at(-1)); // la vidéo passe alors en haut, au-dessus du menu
+const menuOpen=()=>['sheet','sortsheet','fileq','pairsheet','fusesheet','joinsheet','editsheet'].includes(layers.at(-1)); // la vidéo passe alors en haut, au-dessus du menu
 function show(id){if(layers.includes(id))return;layers.push(id);$(id).hidden=false;history.pushState(layers.length,'');lock();ui()}
 function lock(){
  document.body.classList.toggle('lock',layers.length>0);document.body.classList.toggle('over',menuOpen()||layers.includes('np'));document.body.classList.toggle('menu',menuOpen());
@@ -116,7 +116,7 @@ const mixedUp=(artist,title,names)=>{
  if(names?.has(slug(m[1]))&&!names.has(slug(artist)))return {artist:m[1],title:b&&(y.includes(b)||b.includes(y))&&!whole?title:m[2]}; // artiste déjà connu dans la liste
  return whole||y.includes(b)||b.includes(y)||/\b(audio|clip|video|officiel|official|lyrics?|feat|ft)\b/.test(y)?{artist:m[1],title:whole?m[2]:title}:null;
 };
-const parts=t=>{const p=rawParts(t);return p.artist.includes(' ')&&!t.id&&mixedUp(p.artist,t.tag?t.tag.title:p.title,whoIs().names)||p};
+const parts=t=>{const p=rawParts(t);return p.artist.includes(' ')&&!t.id&&!t.edit&&mixedUp(p.artist,t.tag?t.tag.title:p.title,whoIs().names)||p};
 // Nom de fichier « Auteur - Titre » ou « Titre - Auteur » : le bon côté est celui d'un artiste connu ailleurs dans la liste, ou qui revient dans
 // plusieurs fichiers ; sinon, le sens de la plupart des autres fichiers. Gardé en mémoire jusqu'au prochain affichage de la liste.
 const nameSides=n=>{const x=n.replace(/^\d{1,2}(\s*[.)_]\s+|\s+-\s+(?=.+\s-\s))/,'').match(/^(.+?)\s+[-–—]\s+(.+)$/);return x&&[x[1],x[2]]};
@@ -469,7 +469,7 @@ function history_(sum,keep){
  return out;
 }
 // Musiques du moment : temps d'écoute des 7 derniers jours (choix de Pauline).
-// Le top 5 est refait tous les 3 jours, avec les journées terminées seulement.
+// Le graphique suit les 5 premières : un point tous les 3 jours (journées terminées), et un dernier point en direct.
 const FADE=7,EVERY=3,POINTS=11,noon=n=>new Date(n*864e5).toISOString().slice(0,10),dayNo=d=>Math.floor(Date.parse(d+'T12:00Z')/864e5);
 // Écoutes entières de chaque jour. Avant la version 95 elles n'étaient pas notées : on les déduit du temps écouté (80 % de la durée = 1).
 // Les secondes ne servent qu'à départager.
@@ -485,12 +485,13 @@ let chart0=dayNo('2027-01-03'); // premier classement (choix de Pauline : avant,
 const nextChart=()=>{const n=dayNo(dayOf(new Date()));return noon(n<chart0?chart0:n-(n-chart0)%EVERY+EVERY)};
 function lately(){
  const days=turns();
- const n=dayNo(dayOf(new Date())),out=[];if(!days.size||n<chart0)return out;const first=Math.min(...days.keys());
+ const n=dayNo(dayOf(new Date())),out=[];if(!days.size)return out;const first=Math.min(...days.keys());
  for(let i=POINTS-1;i>=0;i--){
-  const at=n-(n-chart0)%EVERY-i*EVERY,score={},sec={},rank={};if(at<=first||at<chart0)continue;
+  const at=n-(n-chart0)%EVERY-i*EVERY,score={},sec={},rank={};if(at<=first||at<chart0||at>=n)continue;
   for(let age=1;age<=FADE;age++)for(const [k,[,v]] of Object.entries(days.get(at-age)||{})){score[k]=(score[k]||0)+v;sec[k]=(sec[k]||0)+v}
   Object.keys(score).filter(k=>sec[k]>=30).sort((x,y)=>score[y]-score[x]).forEach((k,r)=>rank[k]=r+1);out.push({day:noon(at),rank,score});
  }
+ const now=moment_();if(now.length)out.push({day:noon(n),rank:Object.fromEntries(now.map(([k],i)=>[k,i+1])),score:Object.fromEntries(now),live:true});
  return out;
 }
 // Classement en direct : même calcul que le graphique, avec aujourd'hui, refait pendant l'écoute.
@@ -500,27 +501,28 @@ function liveRank(){
  return Object.keys(score).filter(k=>sec[k]>=30).sort((x,y)=>score[y]-score[x]).map(k=>[k,score[k]]);
 }
 let liveSig='',liveAll=false;
+const moment_=()=>{const by=new Set(files.concat(yt).map(t=>t.key));return liveRank().filter(([k])=>by.has(k))};
+let chartFive=null;
 function drawLive(){
- const by=new Map(files.concat(yt).map(t=>[t.key,t])),heard_=liveRank().filter(([k])=>by.has(k)),full=heard_.length>0;let l=heard_.slice(0,10);
+ const by=new Map(files.concat(yt).map(t=>[t.key,t])),heard_=moment_(),full=heard_.length>0;let l=heard_.slice(0,10);
  if(liveAll){ // tous les titres : ceux de la semaine, puis les autres, les plus écoutés depuis le début d'abord
   const got=new Set(heard_.map(x=>x[0])),sum={};for(const M of Object.values(allPlays()))for(const [k,[,sec]] of Object.entries(M.t))sum[k]=(sum[k]||0)+sec;
   l=heard_.concat(shown().filter(t=>!got.has(t.key)).sort((x,y)=>(sum[y.key]||0)-(sum[x.key]||0)||cmp(parts(x).title,parts(y).title)).map(t=>[t.key,0]))}
- const all_=l.map(([k])=>by.get(k)),sig=liveAll+l.map(([k,v])=>k+(v&&spent(v))).join();
+ const all_=l.map(([k])=>by.get(k)),five=heard_.slice(0,5).map(x=>x[0]).join();if(five!==chartFive)drawChart();
+ const sig=liveAll+l.map(([k,v])=>k+(v&&spent(v))).join();
  $('rlall').textContent=liveAll?'Voir le top 10':'Voir tous les titres';
  $('rlive').hidden=!full;if(sig===liveSig&&$('rlives').children.length===l.length)return;liveSig=sig;
  const nums=[]; // même nombre affiché : même numéro
  $('rlives').replaceChildren(...l.map(([k,v],i)=>{const t=by.get(k),li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,v?spent(v)+' cette semaine':'Pas écouté cette semaine'].filter(Boolean).join(' • ');nums.push(i&&(v?spent(v):0)===(l[i-1][1]?spent(l[i-1][1]):0)?nums[i-1]:i+1);li.style.counterSet='r '+nums[i];
-  b.className='t';b.append(art(t),x);b.onclick=()=>{setQueue(all_,'Mes musiques du moment');load(t,true)};li.dataset.key=k;li.append(b);return li}));mark();
+  b.className='t';b.append(art(t),x);b.onclick=()=>{setQueue(all_,'Mes musiques du moment');load(t,true)};li.dataset.key=k;li.append(b);return li}));halves();mark();
 }
 $('rlall').onclick=()=>{liveAll=!liveAll;drawLive();if(!liveAll)$('rlive').scrollIntoView()};
 setInterval(()=>{if(!document.hidden&&layers.at(-1)==='recap')drawLive()},5000);
-function drawChart(songOf){
- const hist=lately(),end=hist.at(-1),top5=end?Object.keys(end.rank).slice(0,5).map(songOf):[],box=$('cbox');$('rchart').hidden=false;$('cread').replaceChildren();box.replaceChildren();
+function drawChart(){
+ const lib=new Map(files.concat(yt).map(t=>[t.key,t])),now5=moment_().slice(0,5).map(x=>x[0]),hist=now5.length?lately():[],top5=now5.map(k=>lib.get(k)),box=$('cbox');$('rchart').hidden=false;$('cread').replaceChildren();box.replaceChildren();chartFive=now5.join();
  const day=(d,o={day:'numeric',month:'short'})=>new Date(d+'T12:00').toLocaleDateString('fr',o),soon=day(nextChart(),{weekday:'long',day:'numeric',month:'long'});
- if(dayNo(dayOf(new Date()))<chart0){$('chint').textContent='Ton classement commence '+soon+', le temps d’avoir assez d’écoutes.';return}
- if(!hist.length){$('chint').textContent='Le graphique se remplit avec tes écoutes. Prochaine mise à jour : '+soon+'.';return}
- if(!top5.length){$('chint').textContent='Aucune écoute cette semaine-là. Prochaine mise à jour : '+soon+'.';return}
- $('chint').textContent='Tes titres écoutés le plus longtemps sur 7 jours. Prochaine mise à jour : '+soon+'.';
+ if(!top5.length){$('chint').textContent='Aucune écoute cette semaine.';return}
+ $('chint').textContent='Tes 5 premières musiques du moment. '+(dayNo(dayOf(new Date()))<chart0?'Leur évolution se dessinera à partir du ':'Prochain point : ')+soon+'.';
  const keys=top5.map(t=>t.key),names=top5.map(t=>parts(t).title);
  for(const k of [...inkOf.keys()])if(!keys.includes(k))inkOf.delete(k);
  for(const k of keys)if(!inkOf.has(k))inkOf.set(k,INKS.find(c=>![...inkOf.values()].includes(c)));
@@ -530,7 +532,7 @@ function drawChart(songOf){
  const svg=el('svg',{width:W,height:H,role:'img','aria-label':'Classement de '+names.map((n,i)=>n+', '+(i+1)).join(' ; ')});
 
  for(let r=1;r<=MAX;r++){el('line',{class:'grid',x1:x0,x2:x1,y1:y(r),y2:y(r)},svg);el('text',{x:x0-8,y:y(r)+4,'text-anchor':'end'},svg).textContent=r}
- if(hist.length>1)el('text',{x:x0,y:H-2},svg).textContent=day(hist[0].day);el('text',{x:x1,y:H-2,'text-anchor':'end'},svg).textContent=day(hist.at(-1).day);
+ if(hist.length>1)el('text',{x:x0,y:H-2},svg).textContent=day(hist[0].day);el('text',{x:x1,y:H-2,'text-anchor':'end'},svg).textContent='Aujourd’hui';
  el('rect',{x:0,y:0,width:W,height:ROW*MAX},el('clipPath',{id:'cclip'},svg)); // hors du top 5, la ligne passe sous le bord
  const cross=el('line',{class:'cross',y1:0,y2:ROW*MAX,visibility:'hidden'},svg);
  const lines=keys.map((k,i)=>{
@@ -543,7 +545,7 @@ function drawChart(songOf){
  const light=()=>{for(const [k,g_,b] of lines){const off=!!chartPick&&chartPick!==k;g_.classList.toggle('dim',off);b.classList.toggle('dim',off);b.setAttribute('aria-pressed',chartPick===k)}};
  const read=n=>{
   const h=hist[n];cross.setAttribute('x1',x(n));cross.setAttribute('x2',x(n));cross.setAttribute('visibility','visible');
-  const head=document.createElement('p'),b=document.createElement('b');b.textContent=day(h.day,{weekday:'long',day:'numeric',month:'long'});head.append(b);
+  const head=document.createElement('p'),b=document.createElement('b');b.textContent=h.live?'Aujourd’hui, en direct':day(h.day,{weekday:'long',day:'numeric',month:'long'});head.append(b);
   $('cread').replaceChildren(head,...keys.map((k,i)=>[k,names[i],h.rank[k]]).sort((p,q)=>(p[2]||1e9)-(q[2]||1e9)).map(([k,name,r])=>{
    const p=document.createElement('p'),i=document.createElement('i'),v=document.createElement('b'),s=document.createElement('span');i.style.background=inkOf.get(k);
    v.textContent=r?'n° '+r:'—';s.textContent=name+(r?' • '+spent(h.score[k])+' en 7 jours':' • pas écouté');p.append(i,v,s);return p}));
@@ -559,6 +561,8 @@ function moved_(hist,k,r){
  if(!n){e.textContent='=';e.setAttribute('aria-label','même place');return e}
  e.classList.toggle('up',n>0);e.innerHTML='<svg aria-hidden="true"><use href="#i-'+(n>0?'up':'down')+'"/></svg>';e.append(Math.abs(n));e.setAttribute('aria-label',(n>0?'monte de ':'descend de ')+Math.abs(n));return e;
 }
+// Tablette : listes en deux colonnes, la première moitié à gauche. Le classement en direct déplié se lit ligne par ligne.
+function halves(){for(const id of ['rsongs','rartists','ralbums','rlives','rlist']){$(id).style.setProperty('--n',Math.max(1,Math.ceil($(id).children.length/2)));$(id).classList.toggle('byrow',id==='rlives'&&liveAll)}}
 function drawRecap(){
  for(const b of $('recap').querySelectorAll('.chips button'))b.setAttribute('aria-pressed',b.dataset.span===span);
  const now=monthOf(new Date()),sum={},hours=Array(24).fill(0),inSpan=m=>!(span==='month'&&m!==now||span==='year'&&m.slice(0,4)!==now.slice(0,4));
@@ -584,7 +588,7 @@ function drawRecap(){
   $('rt1').textContent=songs.length.toLocaleString('fr');$('rt2').textContent=artists.length.toLocaleString('fr');$('rt3').textContent=streak();
   const best=songs.filter(s=>!s.t.gone).slice(0,50).map(s=>s.t),name='Mes titres les plus écoutés';
   $('rplay').onclick=()=>{if(best.length)start(best,name)};
-  const hist=history_(sum,inSpan);liveSig='';drawLive();drawChart(songOf);
+  const hist=history_(sum,inSpan);liveSig='';chartFive=null;drawLive();
   $('rsongs').replaceChildren(...songs.slice(0,10).map((s,i)=>{const li=item(s.t,parts(s.t).title,[parts(s.t).artist,spent(s.sec)].filter(Boolean).join(' • '),s.t.gone?null:()=>{setQueue(best,name);load(s.t,true)});li.dataset.key=s.t.key;const m=moved_(hist,s.t.key,i+1);if(m)li.append(m);return li}));
   $('rartists').replaceChildren(...artists.slice(0,10).map(g=>item(g.t,g.name,spent(g.sec),()=>openPage('artist',g.k),true)));
   $('ralb').hidden=!albums.length;
@@ -594,6 +598,7 @@ function drawRecap(){
  $('rliked').hidden=!many_.length;
  $('rltext').textContent=many(mine.length,'titre')+(music?', soit '+spent(music)+' de musique':'');
  $('rlist').replaceChildren(...many_.map(g=>item(face(g),g.name,many(g.list.length,'titre'),()=>openPage('artist',g.key),true)));
+ halves();
 }
 for(const b of $('recap').querySelectorAll('.chips button'))b.onclick=()=>{span=b.dataset.span;set('span',span);drawRecap();mark()};
 
@@ -680,9 +685,28 @@ function source(t){
 }
 // L'appareil qui a fait la fusion écrit le premier ; les autres reçoivent son fichier, et n'écrivent eux-mêmes que 3 jours après.
 const due=t=>{if(t.engraved||t.kind==='autre')return false;const x=source(t);return !!x&&!daysLeft(x[1]+(t.here?0:3*864e5))};
+// Infos corrigées à la main par Pauline : elles passent avant celles de YouTube, partout.
+const byHand=t=>t.edit?{title:t.edit.title,artist:t.edit.artist,album:t.edit.album}:{};
+let editing=null;
+function openEdit(t){editing=t;const p=parts(t);$('etitle').value=p.title;$('eartist').value=p.artist;$('ealbum').value=albumOf(t);$('esave').disabled=false;show('editsheet')}
+async function saveEdit(t,e){
+ const before={edit:t.edit,tag:t.tag,was:t.was,file:t.file,rev:t.rev,dirty:t.dirty};
+ try{
+  const old=t.file,write=kindOf(new Uint8Array(await old.slice(0,12).arrayBuffer()));
+  if(write){
+   const file=new File([write(new Uint8Array(await old.arrayBuffer()),{...e,pic:null})],old.name,{type:old.type,lastModified:Date.now()}),was=await lengthOf(old),now=await lengthOf(file);
+   if(!now||isFinite(was)&&Math.abs(was-now)>1)throw new Error('durée changée');
+   if(!files.includes(t)||t.file!==old)throw new Error('occupé');
+   t.file=file;t.rev=Date.now();
+  }
+  t.edit={...e,at:Date.now()};t.tag={...t.tag,...e};if(t.was)t.was={...t.was,...e};t.dirty=true;await saveFile(t);
+  if(cur===t){$('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;syncMediaSession(true)}
+  know=null;draw();if(layers.includes('fusesheet'))drawFused();syncSoon();return !!write;
+ }catch(x){Object.assign(t,before);throw x}
+}
 async function engrave(t){
  const from=source(t);if(!from)return 'plus tard';const y=from[0],mine_=parts(t),yp=parts(y),g=t.orig?{title:mine_.title,artist:mine_.artist,album:albumOf(t)}:{title:yp.title,artist:yp.artist||mine_.artist,album:albumOf(y)||albumOf(t)};
- const old=t.file,write=kindOf(new Uint8Array(await old.slice(0,12).arrayBuffer()));if(!write)return 'format';
+ Object.assign(g,byHand(t));const old=t.file,write=kindOf(new Uint8Array(await old.slice(0,12).arrayBuffer()));if(!write)return 'format';
  const c=await coverOf(y.id);if(!c&&t.rev)return 'photo';
  const pic=c&&new Uint8Array(await c.blob.arrayBuffer()),file=new File([write(new Uint8Array(await old.arrayBuffer()),{...g,pic,side:c?.side})],old.name,{type:old.type,lastModified:Date.now()});
  const was=await lengthOf(old),now=await lengthOf(file);if(!now||isFinite(was)&&Math.abs(was-now)>1)throw new Error('durée changée'); // au moindre doute, on garde l'original
@@ -905,7 +929,7 @@ async function replaceBy(y,f,mine){
  const own=known?.tag||await readTag(f);if(!yt.includes(y))return say('Ce titre n’est plus dans ta liste.');
  const t=known||{key,name:f.name.replace(/\.[^.]+$/,''),file:f},p=parts(y),at=cur===y?time()||startAt:0;
  t.was={title:own.title||'',artist:own.artist||'',album:own.album||'',...(own.pic&&{pic:own.pic})}; // infos d'origine, rendues si on annule
- t.tag={title:p.title,artist:p.artist||own.artist||'',album:albumOf(y)||own.album||'',...(own.pic&&{pic:own.pic})};
+ t.tag={title:p.title,artist:p.artist||own.artist||'',album:albumOf(y)||own.album||'',...byHand(t),...(own.pic&&{pic:own.pic})};
  t.thumb=y.thumb;t.at=y.at||0;t.orig={...y};t.le=Date.now();t.here=true;if(t.solo){t.solo=t.solo.filter(i=>i!==y.id);if(!t.solo.length)delete t.solo}t.dirty=true;syncSoon();
  remember(y,t);moveTo(y,t);if(!known)files.push(t);
  yt=yt.filter(x=>x!==y);set('yt-tracks',JSON.stringify(yt));
@@ -919,14 +943,14 @@ async function replaceBy(y,f,mine){
 async function unswap(t){
  const y=t.orig,old=t.file,g=t.was||{};if(!y)return;
  t.solo=[...new Set([...(t.solo||[]),y.id])];t.engraved=false;t.dirty=true;
- delete t.orig;delete t.le;delete t.thumb;delete t.was;t.tag=g;t.at=Date.now();giveBack(t,y);
+ delete t.orig;delete t.le;delete t.thumb;delete t.was;t.tag={...g,...byHand(t)};t.at=Date.now();giveBack(t,y);
  if(!yt.some(x=>x.id===y.id)){yt.unshift(y);set('yt-tracks',JSON.stringify(yt))}
  if(cur===t){$('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;atKey=y.key}
  draw();
  try{
   await saveFile(t);const write=t.rev&&kindOf(new Uint8Array(await old.slice(0,12).arrayBuffer()));
   if(write){
-   const c=g.pic&&await square(g.pic).catch(()=>null),p=parts(t),file=new File([write(new Uint8Array(await old.arrayBuffer()),{title:p.title,artist:p.artist,album:g.album,pic:c?new Uint8Array(await c.blob.arrayBuffer()):null,side:c?.side})],old.name,{type:old.type,lastModified:Date.now()});
+   const c=g.pic&&await square(g.pic).catch(()=>null),p=parts(t),file=new File([write(new Uint8Array(await old.arrayBuffer()),{title:p.title,artist:p.artist,album:albumOf(t),pic:c?new Uint8Array(await c.blob.arrayBuffer()):null,side:c?.side})],old.name,{type:old.type,lastModified:Date.now()});
    if(await lengthOf(file)&&files.includes(t)&&t.file===old){t.file=file;t.rev=Date.now();await saveFile(t)}
   }
  }catch(e){}
@@ -1004,7 +1028,7 @@ function albumFrom(t,l){
 }
 // YouTube confirme qui est l'auteur : corrige un nom « Titre - Auteur » lu à l'envers, même si aucune vidéo n'a la bonne durée.
 function setRight(t,l){
- if(t.orig||t.tag?.artist&&t.tag?.title&&slug(t.tag.artist)!==slug(t.tag.title))return false;const p=nameSides(t.name);if(!p)return false;
+ if(t.edit||t.orig||t.tag?.artist&&t.tag?.title&&slug(t.tag.artist)!==slug(t.tag.title))return false;const p=nameSides(t.name);if(!p)return false;
  const hit=([who,what])=>results(l).some(y=>{const k=core(what);return k&&readings(y).some(a=>a.k===k)&&samePeople(people(y.artist),people(who))}),a=hit(p),b=hit([p[1],p[0]]);
  if(a===b)return false;t.tag={...t.tag,artist:a?p[0]:p[1],title:a?p[1]:p[0]};return true;
 }
@@ -1023,7 +1047,7 @@ async function claim(t,y){
  if(mine_){if(cur!==mine_)await replaceBy(mine_,t.file,t);return} // il est dans les J'aime : fusion habituelle, séparable 60 jours
  if(other){tie([other,t],other);for(const k of [t.key])if(links[k]?.to)links[k].since=1;keepLinks();return}
  const own=t.tag||{},{top,...z}=y;t.was={title:own.title||'',artist:own.artist||'',album:own.album||'',...(own.pic&&{pic:own.pic})};
- t.tag={title:y.name,artist:y.artist||own.artist||'',album:y.album||own.album||'',...(own.pic&&{pic:own.pic})};
+ t.tag={title:y.name,artist:y.artist||own.artist||'',album:y.album||own.album||'',...byHand(t),...(own.pic&&{pic:own.pic})};
  t.orig={...z,hors:true};t.thumb=true;t.le=Date.now()-DAYS*864e5;t.here=true;t.engraved=false;
 }
 async function lookUp(){
@@ -1061,7 +1085,7 @@ function drawFused(){
   if(go){const b=document.createElement('button');b.className='pill';b.textContent='Séparer';b.setAttribute('aria-label','Séparer '+name);b.onclick=async()=>{await go();fused=g.find(x=>groupOf(x).length>1||x.orig);if(fused)drawFused();else await back();say('« '+name+' » est de nouveau à part.')};li.append(b)}return li};
  for(const t of g){
   const on_=t===g[0],go=on_?null:()=>apart(t),since=go&&tiedAt(t),pick_=on_||t.no?null:()=>pickPlayed(t);
-  if(t.file){rows.push(line({key:t.key,name:t.name,tag:t.orig?t.was:t.tag},t.orig?t.name:parts(t).title,'Fichier'+(t.dur?' • '+fmt(t.dur):''),go,since,on_,pick_));if(t.orig)rows.push(line(t.orig,parts(t.orig).title,'YouTube • '+sub(t.orig),()=>apartOrig(t),t.le||firstDay,false,t.orig.hors||t.orig.no?null:()=>pickPlayed(t,t.orig)))}
+  if(t.file){rows.push(line({key:t.key,name:t.name,tag:t.orig?t.was:t.tag},t.edit?.title||(t.orig?t.name:parts(t).title),'Fichier'+(t.dur?' • '+fmt(t.dur):''),go,since,on_,pick_));rows.at(-1).append(btn('x','Modifier les infos du fichier','pencil',()=>openEdit(t)));if(t.orig)rows.push(line(t.orig,parts(t.orig).title,'YouTube • '+sub(t.orig),()=>apartOrig(t),t.le||firstDay,false,t.orig.hors||t.orig.no?null:()=>pickPlayed(t,t.orig)))}
   else rows.push(line(t,parts(t).title,'YouTube • '+sub(t),go,since,on_,pick_));
  }
  $('flist').replaceChildren(...rows);
@@ -1602,7 +1626,7 @@ async function syncStats(){
 }
 // --- fichiers : chacun n'est envoyé et reçu qu'une fois
 const saveFile=t=>new Promise((ok,ko)=>{const q=store('readwrite').put(t).transaction;q.oncomplete=ok;q.onabort=()=>ko(new Error('pas assez de place sur cet appareil'))});
-const infosOf=t=>({key:t.key,name:t.name,at:t.at||0,rev:t.rev,engraved:t.engraved,tag:t.tag?{title:t.tag.title,artist:t.tag.artist,album:t.tag.album}:undefined,thumb:t.orig?t.thumb:undefined,orig:t.orig,le:t.le,cherche:t.cherche,alb:t.alb,solo:t.solo,was:t.was&&{title:t.was.title,artist:t.was.artist,album:t.was.album}});
+const infosOf=t=>({key:t.key,name:t.name,at:t.at||0,rev:t.rev,engraved:t.engraved,tag:t.tag?{title:t.tag.title,artist:t.tag.artist,album:t.tag.album}:undefined,thumb:t.orig?t.thumb:undefined,orig:t.orig,le:t.le,cherche:t.cherche,alb:t.alb,edit:t.edit,solo:t.solo,was:t.was&&{title:t.was.title,artist:t.was.artist,album:t.was.album}});
 const PART=3*1024*1024;
 const to64=blob=>new Promise((ok,ko)=>{const f=new FileReader();f.onload=()=>ok(f.result.slice(f.result.indexOf(',')+1));f.onerror=ko;f.readAsDataURL(blob)});
 const from64=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
@@ -1627,7 +1651,7 @@ async function getFile(f){
  const {infos}=f;if(infos.orig&&cur?.id===infos.orig.id)return false;
  const file=await bytesOf(f);
  if(files.some(x=>x.key===infos.key))return true;
- const t={key:infos.key,name:infos.name,file,at:infos.at,drive:f.id,rev:infos.rev,engraved:infos.engraved,cherche:infos.cherche,alb:infos.alb,solo:infos.solo};t.tag={...(await readTag(file)),...infos.tag};
+ const t={key:infos.key,name:infos.name,file,at:infos.at,drive:f.id,rev:infos.rev,engraved:infos.engraved,cherche:infos.cherche,alb:infos.alb,edit:infos.edit,solo:infos.solo};t.tag={...(await readTag(file)),...infos.tag};
  if(infos.orig&&!adopt(t,infos))return false;
  files.push(t);await saveFile(t);draw();return true;
 }
@@ -1644,6 +1668,7 @@ async function syncFiles(){
   if(f.infos.orig&&!t.orig&&!t.dirty){if(adopt(t,f.infos)){await saveFile(t);draw()}else later++}
   if(f.infos.alb&&!t.alb){t.alb=f.infos.alb;if(!albumOf(t)&&f.infos.tag?.album)t.tag={...t.tag,album:f.infos.tag.album};if(!t.orig&&f.infos.tag?.artist&&f.infos.tag.title)t.tag={...t.tag,artist:f.infos.tag.artist,title:f.infos.tag.title};await saveFile(t);draw()}
   if(f.infos.cherche&&!t.cherche){t.cherche=f.infos.cherche;await saveFile(t)}
+  if((f.infos.edit?.at||0)>(t.edit?.at||0)){t.edit=f.infos.edit;t.tag={...t.tag,...byHand(t)};if(t.was)Object.assign(t.was,byHand(t));await saveFile(t);draw()} // infos corrigées sur un autre appareil
   if(!t.dirty&&f.infos.solo){ // « Non » ou annulation faits sur un autre appareil
    for(let k=0;k<9&&t.orig&&f.infos.orig?.id!==t.orig.id&&f.infos.solo.includes(t.orig.id);k++){await unswap(t);t.rev=0;t.dirty=false}
    if(String(t.solo||'')!==String(f.infos.solo)){t.solo=f.infos.solo;await saveFile(t);drawDoubts()}
@@ -1885,12 +1910,18 @@ $('mix').onclick=$('mix2').onclick=()=>{
 let picked=null;
 function sheet(t){
  picked=t;$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t)+' • '+noteText(t);art(t,$('sart'));
- $('sunswap').hidden=groupOf(t).length<2&&!t.orig;$('ssave').hidden=!t.file;$('sdel').lastChild.data=t.file&&originals(t).length?'Supprimer du lecteur et de l’appareil':'Retirer du lecteur';$('snext').hidden=!!t.no;$('sback').hidden=t.no!=='err';$('sshare').hidden=$('smusic').hidden=!t.id;artistRows(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
+ $('sunswap').hidden=groupOf(t).length<2&&!t.orig;$('ssave').hidden=$('sedit').hidden=!t.file;$('sdel').lastChild.data=t.file&&originals(t).length?'Supprimer du lecteur et de l’appareil':'Retirer du lecteur';$('snext').hidden=!!t.no;$('sback').hidden=t.no!=='err';$('sshare').hidden=$('smusic').hidden=!t.id;artistRows(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
  show('sheet');
 }
-for(const id of ['sheet','sortsheet','fileq','pairsheet','fusesheet','joinsheet'])$(id).onclick=e=>{if(e.target===$(id))back()};
+for(const id of ['sheet','sortsheet','fileq','pairsheet','fusesheet','joinsheet','editsheet'])$(id).onclick=e=>{if(e.target===$(id))back()};
 $('snext').onclick=async()=>{await back();if(!cur){setQueue(found(),'Titres likés');return load(picked,true)}upnext.push(picked);say('Ajouté à la file d’attente')};
 $('sback').onclick=async()=>{await back();picked.no='';set('yt-tracks',JSON.stringify(yt));draw();say('Titre remis dans ta liste.')};
+$('sedit').onclick=async()=>{await back();openEdit(picked)};
+$('editf').onsubmit=async e=>{
+ e.preventDefault();const t=editing,x={title:$('etitle').value.trim(),artist:$('eartist').value.trim(),album:$('ealbum').value.trim()};
+ if(!x.title)return say('Écris au moins un titre.');$('esave').disabled=true;
+ try{const inFile=await saveEdit(t,x);await back();say(inFile?'Infos écrites dans le fichier.':'Infos changées dans le lecteur. Ce format de fichier ne permet pas de les écrire dedans.')}catch(k){$('esave').disabled=false;say('Le fichier n’a pas pu être modifié : il est resté comme avant.')}
+};
 $('sjoin').onclick=async()=>{await back();openJoin(picked)};
 $('sunswap').onclick=async()=>{await back();openFused(picked)};
 $('sshare').onclick=async()=>{await back();share(picked)};
