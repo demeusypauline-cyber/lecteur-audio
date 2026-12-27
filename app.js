@@ -322,7 +322,8 @@ function drawNo(){
 function drawRank(){
  const q=plain($('lq').value.trim()),every_=Object.values(allPlays()),plays_=k=>every_.reduce((x,M)=>x+(M.t[k]?.[1]||0),0);
  const l=shown().map(t=>[t,noteOf(t),plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
- const order=l.map(x=>x[0]),seen_=l.map((x,i)=>[...x,i+1]).filter(([t])=>!q||plain(parts(t).title+' '+parts(t).artist).includes(q));
+ const order=l.map(x=>x[0]),places=[];l.forEach((x,i)=>places.push(i&&noteText(x[0])===noteText(l[i-1][0])?places[i-1]:i+1)); // même note affichée : même numéro (1, 1, 3)
+ const seen_=l.map((x,i)=>[...x,places[i]]).filter(([t])=>!q||plain(parts(t).title+' '+parts(t).artist).includes(q));
  $('lcount').textContent=many(l.length,'titre')+' • +20 % si tu écoutes 80 %, −20 % si tu passes avant 30 %';
  $('llist').replaceChildren(...seen_.map(([t,n,,place])=>{const li=row(t,order,'Classement');li.style.counterSet='r '+place;li.querySelector('.s').textContent=[parts(t).artist,noteText(t)].filter(Boolean).join(' • ');return li}));
  $('lplay').hidden=!l.length;$('lplay').onclick=()=>start(order,'Classement');
@@ -494,7 +495,7 @@ function drawLive(){
  const all_=l.map(([k])=>by.get(k)),sig=liveAll+l.map(([k,v])=>k+(v&&spent(v))).join();
  $('rlall').textContent=liveAll?'Voir le top 10':'Voir tous les titres';
  $('rlive').hidden=!full;if(sig===liveSig&&$('rlives').children.length===l.length)return;liveSig=sig;
- $('rlives').replaceChildren(...l.map(([k,v])=>{const t=by.get(k),li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,v?spent(v)+' en 30 jours':'Pas écouté depuis 30 jours'].filter(Boolean).join(' • ');
+ $('rlives').replaceChildren(...l.map(([k,v],i)=>{const t=by.get(k),li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,v?spent(v)+' en 30 jours':'Pas écouté depuis 30 jours'].filter(Boolean).join(' • ');li.style.counterSet='r '+(v?i+1:heard_.length+1);
   b.className='t';b.append(art(t),x);b.onclick=()=>{setQueue(all_,'Classement en direct');load(t,true)};li.dataset.key=k;li.append(b);return li}));mark();
 }
 $('rlall').onclick=()=>{liveAll=!liveAll;drawLive();if(!liveAll)$('rlive').scrollIntoView()};
