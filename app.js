@@ -481,7 +481,7 @@ function turns(){
   out.set(dayNo(d),x)}
  return out;
 }
-let chart0=dayNo('2027-01-03'); // premier classement (choix de Pauline : avant, il n'y a pas assez d'écoutes)
+let chart0=dayNo('2027-01-01'); // premier classement (choix de Pauline), calculé avec les 7 jours d'avant
 const nextChart=()=>{const n=dayNo(dayOf(new Date()));return noon(n<chart0?chart0:n-(n-chart0)%EVERY+EVERY)};
 function lately(){
  const days=turns();
