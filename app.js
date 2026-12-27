@@ -850,7 +850,8 @@ function drawLook(){
  const n=toLook().length,k=files.filter(t=>t.orig?.hors).length,st=get('cherche-etat'),wait=Date.now()<(+get('cherche-pause')||0);
  $('lookstat').textContent=!script_()||!n&&!k?'':'Infos retrouvées sur YouTube : '+many(k,'fichier')+'. '+(n?many(n,'fichier')+' à chercher'+(wait&&st==='script'?' : le script Google est à mettre à jour.':wait&&st==='limite'?', la suite demain (100 recherches par jour).':'.'):'Recherche terminée.');
 }
-setInterval(lookUp,6e4);
+if(get('cherche-etat')==='script'){set('cherche-pause',0);set('cherche-etat','')} // le script a pu être mis à jour entre-temps
+setTimeout(lookUp,15000);setInterval(lookUp,6e4);
 let fused=null;
 function openFused(t){fused=t;drawFused();show('fusesheet')}
 function drawFused(){
