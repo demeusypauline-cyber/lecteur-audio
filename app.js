@@ -235,10 +235,16 @@ function splitNames(x,all){
  for(const re of [/\s*(?:;|\/|(?<![\p{L}\p{N}])(?:feat|ft|featuring|vs)(?![\p{L}\p{N}])\.?)\s*/iu,/\s*,\s*(?!(?:the|le|la|les)\s)/i,/\s+(?:&|\+|et|and|x|avec|with)\s+(?!(?:the|le|la|les|his|her|sa|son|ses)\s)/i])l=cut(l,re);
  return l.map(n=>noAlias(n).trim().replace(/^[([](?=[^)\]]*$)|(?<=^[^([]*)[)\]]$/g,'').trim()).filter(n=>/[\p{L}\p{N}]/u.test(n));
 }
+// Artistes principaux d'au moins un titre : les seuls qui peuvent recevoir les morceaux où ils sont invités (règle de Pauline : ne pas en inventer).
+function mains(){
+ const k=whoIs();if(k.mains)return k.mains;k.mains=new Set();
+ for(const t of files.concat(yt)){const n=splitNames(parts(t).artist||'')[0];if(n)k.mains.add(slug(sameAs(n)))}
+ return k.mains;
+}
 function artistsOf(t){
  const splits=whoIs().splits,p=parts(t),id=p.artist+'\n'+p.title;let l=splits.get(id);if(l)return l;
  const guest=/(?:^|[\s([])(?:feat|ft|featuring)\.?\s+(.+)$/i.exec(p.title)?.[1].split(/[()[\]|]|\s[-–—]\s|\bprod\b/i)[0]||'',seen=new Set();
- l=[...splitNames(p.artist||''),...splitNames(guest)].map(sameAs).filter(n=>{const k=slug(n);return k&&!seen.has(k)&&seen.add(k)});
+ l=[...splitNames(p.artist||''),...splitNames(guest)].map(sameAs).filter((n,i)=>{const k=slug(n);return k&&!seen.has(k)&&(!i||mains().has(k))&&seen.add(k)}); // un second artiste n'est gardé que s'il existe ailleurs dans la liste
  splits.set(id,l);return l;
 }
 // Artistes réunis à la main : {nom écrit: {to: nom gardé, name, at}}. « to » vide : séparé de nouveau.
