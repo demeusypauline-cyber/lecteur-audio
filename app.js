@@ -729,7 +729,7 @@ async function replaceBy(y,f,mine){
  const t=known||{key,name:f.name.replace(/\.[^.]+$/,''),file:f},p=parts(y),at=cur===y?time()||startAt:0;
  t.was={title:own.title||'',artist:own.artist||'',album:own.album||'',...(own.pic&&{pic:own.pic})}; // infos d'origine, rendues si on annule
  t.tag={title:p.title,artist:p.artist||own.artist||'',album:albumOf(y)||own.album||'',...(own.pic&&{pic:own.pic})};
- t.thumb=y.thumb;t.at=y.at||0;t.orig={...y};if(t.solo){t.solo=t.solo.filter(i=>i!==y.id);if(!t.solo.length)delete t.solo}t.dirty=true;syncSoon();
+ t.thumb=y.thumb;t.at=y.at||0;t.orig={...y};t.le=Date.now();if(t.solo){t.solo=t.solo.filter(i=>i!==y.id);if(!t.solo.length)delete t.solo}t.dirty=true;syncSoon();
  remember(y,t);moveTo(y,t);if(!known)files.push(t);
  yt=yt.filter(x=>x!==y);set('yt-tracks',JSON.stringify(yt));
  if(db)try{const q=store('readwrite').put(t);q.transaction.onabort=()=>say('Pas assez de place : ce fichier ne sera pas gardé après fermeture.')}catch(x){say('Fichier non gardé après fermeture.')}
@@ -741,7 +741,7 @@ async function replaceBy(y,f,mine){
 async function unswap(t){
  const y=t.orig,old=t.file,g=t.was||{};if(!y)return;
  t.solo=[...new Set([...(t.solo||[]),y.id])];t.engraved=false;t.dirty=true;
- delete t.orig;delete t.thumb;delete t.was;t.tag=g;t.at=Date.now();giveBack(t,y);
+ delete t.orig;delete t.le;delete t.thumb;delete t.was;t.tag=g;t.at=Date.now();giveBack(t,y);
  if(!yt.some(x=>x.id===y.id)){yt.unshift(y);set('yt-tracks',JSON.stringify(yt))}
  if(cur===t){$('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;atKey=y.key}
  draw();
@@ -762,6 +762,12 @@ function unmore(){
  set('yt-tracks',JSON.stringify(yt));
 }
 // Titres réunis sous une seule ligne, avec « Séparer » pour chacun.
+// Une fusion se défait pendant 60 jours, puis elle est définitive. Celles faites avant la version 73 comptent à partir de sa première ouverture.
+const DAYS=60,firstDay=+get('fusion-debut')||(()=>{const n=Date.now();set('fusion-debut',n);return n})();
+const daysLeft=since=>Math.max(0,Math.ceil(DAYS-(Date.now()-since)/864e5));
+const tiedAt=t=>{const x=links[t.key]?.to?links[t.key]:links[keyOf(t)];return x?.since||firstDay};
+// Passé ce délai, le souvenir des écoutes d'avant ne sert plus.
+function forgetOld(){let n=0;for(const t of files)if(t.orig&&parts_[t.key]&&!daysLeft(t.le||firstDay)){delete parts_[t.key];n++}if(n)set('fusions',JSON.stringify(parts_))}
 const groupOf=t=>{regroup();const m=byKey().get(leadKey(t.key))||t;return [m,...(under.get(m.key)||[])]};
 const keyOf=t=>t.orig?.key||t.key;
 function keepLinks(){
@@ -771,7 +777,7 @@ function keepLinks(){
  queue=once(to(queue));mixed=to(mixed);upnext=to(upnext);if(same)mixFor=queue;if(lead.has(atKey)&&cur?.key!==atKey)atKey=lead.get(atKey);
  draw();
 }
-function tie(list,main){const at=Date.now();for(const t of list)for(const k of new Set([t.key,keyOf(t)]))if(t!==main||links[k])links[k]={to:t===main?'':keyOf(main),at}}
+function tie(list,main){const at=Date.now();for(const t of list)for(const k of new Set([t.key,keyOf(t)]))if(t!==main||links[k])links[k]=t===main?{to:'',at}:{to:keyOf(main),at,since:links[k]?.to?links[k].since||firstDay:at}}
 // Réunit autant de titres qu'on veut. S'il y a un fichier et un titre YouTube, le fichier prend aussi ses infos et sa photo.
 async function joinAll(list){
  const l=[...new Set(list.flatMap(groupOf))];let f=l.find(t=>t.orig)||l.find(t=>t.file);const y=l.find(t=>t.id);
@@ -791,12 +797,12 @@ async function apartOrig(t){ // le titre YouTube d'un fichier s'en va, le fichie
 let fused=null;
 function openFused(t){fused=t;drawFused();show('fusesheet')}
 function drawFused(){
- const g=groupOf(fused),rows=[],line=(x,name,under_,go)=>{const li=document.createElement('li'),d=document.createElement('div'),l=label_(x);l.children[0].textContent=name;l.children[1].textContent=under_;d.className='t';d.append(art(x),l);li.append(d);
+ const g=groupOf(fused),rows=[],line=(x,name,under_,go,since)=>{const left=since?daysLeft(since):0;if(go){under_+=left?' • séparable '+left+' j':' • fusion définitive';if(!left)go=null}const li=document.createElement('li'),d=document.createElement('div'),l=label_(x);l.children[0].textContent=name;l.children[1].textContent=under_;d.className='t';d.append(art(x),l);li.append(d);
   if(go){const b=document.createElement('button');b.className='pill';b.textContent='Séparer';b.setAttribute('aria-label','Séparer '+name);b.onclick=async()=>{await go();fused=g.find(x=>groupOf(x).length>1||x.orig);if(fused)drawFused();else await back();say('« '+name+' » est de nouveau à part.')};li.append(b)}return li};
  for(const t of g){
-  const go=t===g[0]?null:()=>apart(t);
-  if(t.file){rows.push(line({key:t.key,name:t.name,tag:t.orig?t.was:t.tag},t.orig?t.name:parts(t).title,'Fichier'+(t.dur?' • '+fmt(t.dur):''),go));if(t.orig)rows.push(line(t.orig,parts(t.orig).title,'YouTube • '+sub(t.orig),()=>apartOrig(t)))}
-  else rows.push(line(t,parts(t).title,'YouTube • '+sub(t),go));
+  const go=t===g[0]?null:()=>apart(t),since=go&&tiedAt(t);
+  if(t.file){rows.push(line({key:t.key,name:t.name,tag:t.orig?t.was:t.tag},t.orig?t.name:parts(t).title,'Fichier'+(t.dur?' • '+fmt(t.dur):''),go,since));if(t.orig)rows.push(line(t.orig,parts(t.orig).title,'YouTube • '+sub(t.orig),()=>apartOrig(t),t.le||firstDay))}
+  else rows.push(line(t,parts(t).title,'YouTube • '+sub(t),go,since));
  }
  $('flist').replaceChildren(...rows);
 }
@@ -906,7 +912,7 @@ try{
  const r=indexedDB.open('lecteur',1);
  r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'key'});
  r.onsuccess=()=>{db=r.result;const q=store('readonly').getAll();q.onsuccess=()=>{
-  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));unmore();draw();restore();measure();syncAll();scan();setTimeout(engraveAll,5000)}};
+  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));unmore();forgetOld();draw();restore();measure();syncAll();scan();setTimeout(engraveAll,5000)}};
 }catch(e){say('Ce navigateur ne garde pas les fichiers.')}
 
 // ---------- compte YouTube ----------
@@ -1212,7 +1218,7 @@ async function syncStats(){
 }
 // --- fichiers : chacun n'est envoyé et reçu qu'une fois
 const saveFile=t=>new Promise((ok,ko)=>{const q=store('readwrite').put(t).transaction;q.oncomplete=ok;q.onabort=()=>ko(new Error('pas assez de place sur cet appareil'))});
-const infosOf=t=>({key:t.key,name:t.name,at:t.at||0,rev:t.rev,engraved:t.engraved,tag:t.tag?{title:t.tag.title,artist:t.tag.artist,album:t.tag.album}:undefined,thumb:t.orig?t.thumb:undefined,orig:t.orig,solo:t.solo,was:t.was&&{title:t.was.title,artist:t.was.artist,album:t.was.album}});
+const infosOf=t=>({key:t.key,name:t.name,at:t.at||0,rev:t.rev,engraved:t.engraved,tag:t.tag?{title:t.tag.title,artist:t.tag.artist,album:t.tag.album}:undefined,thumb:t.orig?t.thumb:undefined,orig:t.orig,le:t.le,solo:t.solo,was:t.was&&{title:t.was.title,artist:t.was.artist,album:t.was.album}});
 const PART=3*1024*1024;
 const to64=blob=>new Promise((ok,ko)=>{const f=new FileReader();f.onload=()=>ok(f.result.slice(f.result.indexOf(',')+1));f.onerror=ko;f.readAsDataURL(blob)});
 const from64=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
@@ -1227,7 +1233,7 @@ const bytesOf=async f=>{const bits=[];for(let k=0;k<f.taille;k+=PART)bits.push(f
 // Titre YouTube remplacé sur un autre appareil : même remplacement ici. Refusé pendant qu'il joue, on réessaie après.
 function adopt(t,infos){
  const y=yt.find(x=>x.id===infos.orig.id);if(y&&cur===y)return false;
- t.was=infos.was;t.tag={...infos.tag,...(t.tag?.pic&&{pic:t.tag.pic})};t.thumb=infos.thumb;t.at=infos.at;t.orig=infos.orig;
+ t.was=infos.was;t.tag={...infos.tag,...(t.tag?.pic&&{pic:t.tag.pic})};t.thumb=infos.thumb;t.at=infos.at;t.orig=infos.orig;t.le=infos.le;
  remember(y||infos.orig,t);moveTo(y||infos.orig,t);if(y){yt=yt.filter(x=>x!==y);set('yt-tracks',JSON.stringify(yt))}
  return true;
 }
