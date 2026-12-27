@@ -518,7 +518,7 @@ function drawChart(){
  const lib=new Map(files.concat(yt).map(t=>[t.key,t])),now5=moment_().slice(0,5).map(x=>x[0]),hist=now5.length?lately():[],end=hist.at(-1),top5=now5.map(k=>lib.get(k)),box=$('cbox');$('rchart').hidden=false;$('cread').replaceChildren();box.replaceChildren();chartFive=now5.join();
  const day=(d,o={day:'numeric',month:'short'})=>new Date(d+'T12:00').toLocaleDateString('fr',o),soon=day(nextChart(),{weekday:'long',day:'numeric',month:'long'});
  if(!top5.length){$('chint').textContent='Aucune écoute cette semaine.';return}
- $('chint').textContent='Tes 5 premières musiques du moment. Plus c’est haut, plus tu les as écoutées sur 7 jours. '+(dayNo(dayOf(new Date()))<chart0?'Leur évolution se dessinera à partir du ':'Prochain point : ')+soon+'.';
+ $('chint').textContent='Tes 5 premières musiques du moment. Plus c’est haut, plus tu les as écoutées sur 7 jours. '+(dayNo(dayOf(new Date()))<chart0?'Leur évolution se dessinera à partir du ':'Prochaine mise à jour : ')+soon+'.';
  const keys=top5.map(t=>t.key),names=top5.map(t=>parts(t).title);
  for(const k of [...inkOf.keys()])if(!keys.includes(k))inkOf.delete(k);
  for(const k of keys)if(!inkOf.has(k))inkOf.set(k,INKS.find(c=>![...inkOf.values()].includes(c)));
@@ -540,7 +540,8 @@ function drawChart(){
   const g_=el('g',{},svg);let d='';
   let py=0;hist.forEach((h,n)=>{const X=x(n),Y=y(val(h,k)).toFixed(1),m=n&&(x(n-1)+X)/2;d+=n?'C'+m.toFixed(1)+' '+py+' '+m.toFixed(1)+' '+Y+' '+X.toFixed(1)+' '+Y:'M'+X.toFixed(1)+' '+Y;py=Y}); // courbe douce qui passe exactement par chaque temps
   
-  el('path',{d,stroke:inkOf.get(k)},g_);hist.forEach((h,n)=>{if(h.score[k])el('circle',{cx:x(n),cy:y(val(h,k)),r:3,fill:inkOf.get(k)},g_)});el('path',{class:'lead',d:'M'+x1+' '+y(val(end,k))+'L'+(xp-PIC/2)+' '+at_[i],stroke:inkOf.get(k)},g_);
+  const xm=(x1+xp-PIC/2)/2;d+='C'+xm+' '+py+' '+xm+' '+at_[i]+' '+(xp-PIC/2)+' '+at_[i]; // la même ligne continue jusqu'à la photo
+  el('path',{d,stroke:inkOf.get(k)},g_);
   const b=document.createElement('button'),n=document.createElement('span');n.textContent=names[i];b.append(art(top5[i]),n);b.style.cssText='top:'+(at_[i]-PIC/2)+'px;left:'+(xp-PIC/2)+'px;--ink:'+inkOf.get(k);b.onclick=()=>{chartPick=chartPick===k?'':k;light()};box.append(b);
   return [k,g_,b];
  });
