@@ -1018,7 +1018,7 @@ async function ask(action,data){
  }
  if(!ok)throw new Error('Google a répondu par une page d’erreur (« '+action+' », '+n+') : '+(page||'page vide'));
  if(j?.erreur)throw new Error(j.erreur);
- if(!j||typeof j!=='object'||ANSWER[action]&&!(ANSWER[action] in j))throw Object.assign(new Error('cette adresse ne répond pas comme le script du lecteur (« '+action+' » → '+(j&&typeof j==='object'?Object.keys(j).slice(0,4).join(', ')||'vide':typeof j)+')'),{wrong:true});
+ if(!j||typeof j!=='object'||ANSWER[action]&&!(ANSWER[action] in j))throw Object.assign(new Error('cette adresse ne répond pas comme le script du lecteur (« '+action+' » → '+(j&&typeof j==='object'?Object.keys(j).slice(0,4).join(', ')||'vide':typeof j)+')'+(j?.error||j?.message?' : '+String(j.error?.message||j.error||j.message).slice(0,120):'')),{wrong:true});
  return j;
 }
 // Une source des J'aime : [titres {id, name, artist, thumb}, indisponibles, reçus, annoncés]
