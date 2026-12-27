@@ -403,3 +403,5 @@ body.ad #seek,body.ad #bar{opacity:.4}
 #lspan{margin:12px -16px 0}#lspan[hidden]{display:none}
 
 #by{display:block;max-width:100%;min-height:36px;text-align:left}#by:empty{display:none}#by:active{color:#fff}
+
+#counts{margin:12px 0}#counts p{display:flex;justify-content:space-between;gap:16px;margin:0;padding:6px 0;font-size:15px}#counts h3{margin:12px 0 0;font-size:15px}#counts h3~p:not(.hint){color:var(--soft);font-size:14px}#counts b{color:var(--rose)}#counts[hidden]{display:none}

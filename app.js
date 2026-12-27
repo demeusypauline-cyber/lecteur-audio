@@ -1503,7 +1503,7 @@ function canDelete(w){
 function drawWatch(){
  $('wadd').hidden=!window.showDirectoryPicker;$('wout').hidden=!window.showDirectoryPicker||!files.length;$('wno').hidden=!!window.showDirectoryPicker;
  $('wallow').hidden=!locked.length;$('hallow').hidden=!locked.length||Date.now()-(+get('scan-at')||0)<864e5; // sur l'accueil, un rappel par jour au plus
- if(!scanning)$('wstat').textContent='';drawTally();
+ if(!scanning)$('wstat').textContent='';drawTally();drawCounts();
  $('wlist').replaceChildren(...watch.flatMap(w=>{
   const rows=Object.keys(w.dirs).sort().flatMap(p=>[dirRow(w,p,async v=>{w.dirs[p].on=v;await keepWatch(w);drawWatch();if(v)scan()}),...(script_()&&toClean(w,p).length?[cleanRow(w,p)]:[])]),p=document.createElement('p'),b=document.createElement('button'),n=document.createElement('span'),[safe,wait]=canDelete(w);
   p.className='hint';p.textContent=w.gone?'Dossier « '+w.name+' » introuvable : il a été déplacé ou supprimé.':!rows.length?'« '+w.name+' » : aucun fichier audio pour le moment.':!safe&&!wait?'':!script_()?many(safe+wait,'titre')+' gardés dans le lecteur, sur cet appareil seulement.':wait?many(wait,'titre')+' en attente de synchronisation : ne supprime pas encore les originaux.':'Tout est dans le lecteur et dans ton Drive ('+many(safe,'titre')+') : '+'tu peux supprimer les originaux.';
@@ -1550,16 +1550,32 @@ async function syncAll(){
  }catch(e){drawWatch();if(e.wrong)$('gsf').hidden=false;status(old_(e)?'Synchronisation : le script Google est à mettre à jour.':'Synchronisation interrompue : '+e.message)}
  syncBusy=false;if(again_){again_=false;syncSoon()}
 }
+// Où sont les fichiers : dans le Drive, ou encore sur un seul appareil. Chaque appareil partage la liste (raccourcie) de ce qui lui reste à envoyer.
+const tiny=k=>{let h=0;for(let i=0;i<k.length;i++)h=Math.imul(h,31)+k.charCodeAt(i)|0;return (h>>>0).toString(36)};
+const waiting=()=>files.filter(t=>!t.drive).map(t=>tiny(t.key)).sort().join(' '),stored=()=>files.filter(t=>t.drive).length;
+function drawCounts(){
+ const box=$('counts');box.hidden=!script_();if(box.hidden)return;
+ const l=[[deviceName+' (cet appareil)',waiting(),stored()]],n=new Map(),drive=get('drive-n');
+ for(const x of Object.values(others))if(typeof x.attente==='string')l.push([x.nom||'Autre appareil',x.attente,x.ici||0]);
+ const sent=new Set(files.filter(t=>t.drive).map(t=>tiny(t.key))); // envoyé d'ici entre-temps : l'autre appareil ne le sait pas encore
+ for(const d of l){d[1]=new Set(d[1]?d[1].split(' '):[]);for(const k of d[1])if(sent.has(k)){d[1].delete(k);d[2]++}for(const k of d[1])n.set(k,(n.get(k)||0)+1)}
+ const both=[...n.values()].filter(x=>x>1).length,out=[],line=(x,v)=>{const p=document.createElement('p'),b=document.createElement('b');p.textContent=x;b.textContent=v===null?'—':v.toLocaleString('fr');p.append(b);out.push(p)},head=x=>{const h=document.createElement('h3');h.textContent=x;out.push(h)};
+ line('Titres dans ton Drive',drive===null?null:+drive);
+ for(const [nom,w,ici] of l){head(nom);line('Uniquement dessus, pas encore dans le Drive',[...w].filter(k=>n.get(k)===1).length);line('Manquants par rapport au Drive',drive===null?null:Math.max(0,drive-ici))}
+ if(both){head('Sur plusieurs appareils');line('Pas encore dans le Drive',both)}
+ if(l.length<2){const p=document.createElement('p');p.className='hint';p.textContent='Ton autre appareil apparaîtra ici après sa prochaine synchronisation avec cette version.';out.push(p)}
+ box.replaceChildren(...out);
+}
 async function syncStats(){
  saveplays();const key=toShared(),noms={},m={},round=(k,v)=>typeof v==='number'?Math.round(v):v;
  for(const k in playNames)noms[key(k)]=playNames[k];for(const k in mult)m[key(k)]=mult[k];
- const data={v:1,liens:links,artistes:merged,nom:deviceName,plays:JSON.parse(JSON.stringify(addPlays({},plays,key),round)),noms,mult:m},text=JSON.stringify(data);
+ const data={v:1,liens:links,artistes:merged,nom:deviceName,attente:waiting(),ici:stored(),plays:JSON.parse(JSON.stringify(addPlays({},plays,key),round)),noms,mult:m},text=JSON.stringify(data);
  const r=await ask('synchro',{appareil:device,vus:Object.fromEntries(Object.entries(others).map(([id,x])=>[id,x.version])),...(text!==sentStats&&{donnees:data})});
  sentStats=text;
  const done=json('sync-mult',{}),local=toLocal();let fresh=false,joinedNow=false;
  for(const a of r.autres){
   if(!a.donnees)continue;fresh=true;
-  others[a.id]={version:a.version,nom:a.donnees.nom,plays:a.donnees.plays};
+  others[a.id]={version:a.version,nom:a.donnees.nom,plays:a.donnees.plays,attente:a.donnees.attente,ici:a.donnees.ici};
   let who_=false;for(const [k,x] of Object.entries(a.donnees.artistes||{}))if(!merged[k]||x.at>merged[k].at){merged[k]=x;who_=true}
   if(who_){set('artistes',JSON.stringify(merged));know=null;draw()}
   for(const [k,x] of Object.entries(a.donnees.liens||{}))if(!links[k]||x.at>links[k].at){links[k]=x;joinedNow=true} // le geste le plus récent gagne
@@ -1607,7 +1623,7 @@ const onlyWifi=()=>get('sync-mobile')==='non'&&navigator.connection?.type==='cel
 $('mobile').checked=get('sync-mobile')!=='non';$('mobile').onchange=e=>{set('sync-mobile',e.target.checked?'oui':'non');if(e.target.checked)syncSoon()};
 async function syncFiles(){
  for(let l;(l=json('sync-suppr',[])).length;){try{await ask('supprimer',{id:l[0]})}catch(e){if(!/404/.test(e.message))throw e}set('sync-suppr',JSON.stringify(json('sync-suppr',[]).filter(x=>x!==l[0])))}
- const remote=(await ask('fichiers',{})).fichiers.filter(f=>f.infos.key),live_=new Map(remote.filter(f=>!f.supprime).map(f=>[f.infos.key,f]));let later=0;
+ const remote=(await ask('fichiers',{})).fichiers.filter(f=>f.infos.key),live_=new Map(remote.filter(f=>!f.supprime).map(f=>[f.infos.key,f]));let later=0;const state=()=>waiting()+'|'+stored(),was_=state();set('drive-n',live_.size);
  for(const f of remote)if(f.supprime&&!live_.has(f.infos.key)){const t=files.find(x=>x.drive===f.id);if(t){if(cur===t&&playing())later++;else remove(t,true)}}
  for(const [k,f] of live_){
   const t=files.find(x=>x.key===k);if(!t)continue;
@@ -1637,9 +1653,11 @@ async function syncFiles(){
    try{if(await f()===false)later++;miss=0;return}catch(e){if(wait){if(++miss>2||old_(e)||/pas assez de place/.test(e.message))throw e;later++}}
   }
  };
- for(const t of up){await one('Envoi',()=>sendFile(t));if(!$('settings').hidden)drawWatch()} // le nombre en attente baisse à chaque envoi
- for(const f of down)await one('Réception',()=>getFile(f));
+ let sent=0;
+ for(const t of up){await one('Envoi',()=>sendFile(t));if(t.drive){set('drive-n',+get('drive-n')+1);if(++sent%20===0)await syncStats().catch(()=>{})}if(!$('settings').hidden)drawWatch()} // le nombre en attente baisse à chaque envoi
+ for(const f of down){await one('Réception',()=>getFile(f));if(!$('settings').hidden)drawCounts()}
  if(down.length)measure();
+ if(state()!==was_)await syncStats(); // les autres appareils voient le nouveau compte
  return later?many(later,'fichier')+' à la prochaine fois':'';
 }
 // --- lecture en cours : reprise sur un autre appareil
@@ -1843,7 +1861,7 @@ $('sartist').onclick=()=>openPage('artist',artistKey(picked));
 $('by').onclick=()=>{if(!cur)return;const l=artistsOf(cur);if(l.length>1)sheet(cur);else if(l.length)openPage('artist',artistKey(cur))};
 $('salbum').onclick=()=>openPage('album',albumKey(picked));
 $('old').onclick=()=>$('sync').click();
-$('gear').onclick=()=>{drawTally();show('settings')};
+$('gear').onclick=()=>{drawTally();drawCounts();show('settings')};
 $('sclose').onclick=back;
 $('nmore').onclick=()=>cur&&sheet(cur);
 // Grand bouton : pause ou reprise s'il y a un titre en cours, sinon lecture de la liste.
