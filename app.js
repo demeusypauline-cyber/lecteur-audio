@@ -112,7 +112,7 @@ function unqueue(t){
 }
 // Titres qui suivent dans la liste, dans l'ordre où ils seront lus.
 function coming(){const o=order(),i=here(o);return on('rep')&&!on('shuf')?o.slice(i+1).concat(o.slice(0,Math.max(i,0))):o.slice(i+1)}
-function playNext(i){if(!upnext[i])return;if(upnext[i].id&&!navigator.onLine)return load(upnext[i],true);const k=atKey,[t]=upnext.splice(0,i+1).slice(-1);load(t,true);atKey=k}
+function playNext(i){if(!upnext[i])return;if(!navigator.onLine&&!bgPlays(upnext[i]))return load(upnext[i],true);const k=atKey,[t]=upnext.splice(0,i+1).slice(-1);load(t,true);atKey=k}
 
 // Pochette contenue dans un fichier du téléphone.
 const pics=new WeakMap();
@@ -246,7 +246,7 @@ function btn(cls,name,ic,go){const b=document.createElement('button');b.classNam
 let queueId='';
 function setQueue(rows,from,id=''){queue=rows;queueId=id;mixFor=null;$('from').textContent=from}
 function row(t,rows,from,id){
- const li=document.createElement('li'),b=document.createElement('button');li.dataset.key=t.key;li.track=t;
+ const li=document.createElement('li'),b=document.createElement('button');li.dataset.key=t.key;li.track=t;li.classList.toggle('hasfile',!!t.id&&(under.get(t.key)||[]).some(x=>x.file));
  b.className='t';b.append(art(t),label(t));b.onclick=()=>{setQueue(rows,from,id);load(t,true)};li.append(b);
  if(t.id)li.append(btn('x sh','Partager '+t.name,'share',()=>share(t)));
  if(t.orig||under.has(t.key))li.append(btn('x sh','Titres fusionnés : '+parts(t).title,'merge',()=>openFused(t)));
@@ -255,7 +255,7 @@ function row(t,rows,from,id){
 }
 // Met en rose le titre en cours sans refaire les listes.
 function tint(li){
- const is=!!cur&&li.dataset.key===cur.key;if(is===li.classList.contains('on'))return;
+ const is=!!cur&&(li.dataset.key===cur.key||li.dataset.key===leadKey(cur.key));if(is===li.classList.contains('on'))return;
  li.classList.toggle('on',is);if(is)li.querySelector('.n').insertAdjacentHTML('afterbegin','<svg class="eq" aria-hidden="true"><use href="#i-eq"/></svg>');else li.querySelector('.eq')?.remove();
 }
 function mark(){for(const li of document.querySelectorAll('li[data-key]'))tint(li)}
@@ -892,6 +892,7 @@ let url=null,resume=false;
 function savePos(){if(cur?.file&&a.currentTime>0)set('pos:'+cur.key,a.ended?0:a.currentTime)}
 let startAt=0;
 async function load(t,go,at=0){
+ {const f=go&&offFile(t);if(f){if(at){set('pos:'+f.key,at);resume=true}const r=load(f,true,at);atKey=t.key;mark();return r}} // la place dans la liste reste celle du titre
  if(t.id&&go&&!navigator.onLine)return say('Pas de connexion internet : seuls tes fichiers peuvent être lus.');
  asked=t.id&&go?Date.now():0;
  startAt=at;retry=false;leave=0;bgTry=t.id&&go&&document.hidden?Date.now():0;
@@ -916,6 +917,7 @@ function toggle(){
  leave=bgTry=0; // pause voulue : elle ne dit rien sur l'arrière-plan
  if(cur?.id&&!playing()&&!bgPlays(cur)&&bgStep())return;
  if(!cur){const r=found();if(!r.length)return say('Ajoute d’abord un titre.');setQueue(r,'Titres likés');return load(r[0],true)}
+ if(cur.id&&!playing()&&offFile(cur))return void load(cur,true,time()||startAt);
  if(cur.id){if(player?.getPlayerState?.()===1||loading()&&player?.pauseVideo){asked=0;player.pauseVideo();return}if(!ytOk())return load(cur,true);player.playVideo()}
  else a.paused?a.play().catch(e=>{if(e.name!=='AbortError')say('Ce fichier ne peut pas être lu.')}):a.pause();
 }
@@ -924,7 +926,9 @@ const on=id=>$(id).getAttribute('aria-pressed')==='true';
 // 'yt-fond' : 'oui' ou 'non', propre à cet appareil, revu à chaque sortie de l'appli avec un titre YouTube en cours.
 let leave=0,leavePos=0,bgTry=0;
 const bgFound=v=>{leave=bgTry=0;if(get('yt-fond')!==v)set('yt-fond',v)};
-const bgPlays=t=>!t.id||!filesOnly();
+// Titre fusionné dont la version lue est YouTube : sans internet, son fichier joue à sa place (demande de Pauline). Son choix revient avec la connexion.
+const offFile=t=>t.id&&!navigator.onLine?(under.get(t.key)||[]).find(x=>x.file):undefined;
+const bgPlays=t=>!t.id||!filesOnly()||!!offFile(t);
 document.addEventListener('visibilitychange',()=>{bgTry=0;leave=document.hidden&&cur?.id&&playing()?Date.now():0;leavePos=leave?time():0});
 function ytPaused(){if(document.hidden&&leave&&Date.now()-leave<12000)bgFound('non')} // coupé par YouTube juste après la sortie
 setInterval(()=>{
@@ -946,8 +950,8 @@ function step(d){
  if(d>0&&filesOnly()){const o=order(),n=upnext[0]||o[here(o)+1];if(n&&!bgPlays(n)&&bgStep())return true}
  if(d>0&&upnext.length){playNext(0);return true}
  const o=order(),n=o.length,i=here(o);if(!n)return;
- let k=d<0&&cur.key!==atKey&&i>=0?i:i+d;if(on('rep')&&!on('shuf'))k=(k+n)%n;
- if(d<0&&!navigator.onLine)while(o[k]?.id)k--; // hors connexion : le fichier d'avant
+ let k=d<0&&leadKey(cur.key)!==leadKey(atKey)&&i>=0?i:i+d;if(on('rep')&&!on('shuf'))k=(k+n)%n;
+ if(d<0&&!navigator.onLine)while(o[k]&&!bgPlays(o[k]))k--; // hors connexion : le fichier d'avant
  if(o[k]){if(on('shuf'))mixAt=k;load(o[k],true);return true}
 }
 function ended(){
@@ -1433,8 +1437,8 @@ function keptLists(){
 }
 const restore=()=>{
  if(cur){if(kept&&keptQueue&&queue===keptQueue)keptLists();return} // les fichiers du téléphone arrivent après
- const t=all().find(t=>t.key===(kept?.key||get('last')));if(!t)return;
- if(kept?.key!==t.key||!kept.q?.length){kept=null;queue=all();resume=true;load(t,false);return}
+ const l_=all(),k_=leadKey(kept?.key||get('last')),t=l_.find(t=>t.key===k_);if(!t)return;
+ if(!kept||leadKey(kept.key)!==t.key||!kept.q?.length){kept=null;queue=all();resume=true;load(t,false);return}
  const go=kept.on&&Date.now()-kept.at<6e4&&performance.getEntriesByType('navigation')[0]?.type==='reload';
  keptLists();$('from').textContent=kept.from;queueId=kept.id||'';resume=true;load(t,go,kept.pos||0);retry=go;atKey=kept.atKey;[heard,content,counted,won,votes=votes]=kept.n;posAt=kept.pos||0;
 };
@@ -2079,7 +2083,7 @@ function drawQueue(){
  $('qhand').hidden=!upnext.length;
  $('qup').replaceChildren(...upnext.map((t,i)=>line(t,function(){playNext(spot(this))},function(){upnext.splice(spot(this),1);drawQueue()})));
  $('qlist').hidden=!next.length;$('qfrom').textContent='À suivre : '+$('from').textContent;
- $('qnext').replaceChildren(...some.map((t,i)=>line(t,()=>{if(on('shuf')&&(!t.id||navigator.onLine))mixAt+=i+1;load(t,true)})));
+ $('qnext').replaceChildren(...some.map((t,i)=>line(t,()=>{if(on('shuf')&&(navigator.onLine||bgPlays(t)))mixAt+=i+1;load(t,true)})));
  const more=next.length-some.length;$('qmore').hidden=!more;$('qmore').textContent='et '+many(more,'autre titre').replace('autre titre','autre'+(more>1?'s':'')+' titre');
  mark();
 }

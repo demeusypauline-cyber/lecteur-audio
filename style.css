@@ -416,7 +416,7 @@ body.ad #seek,body.ad #bar{opacity:.4}
 .rows li.slide>.sw{position:absolute;left:0;top:4px;bottom:4px;width:var(--d);transform:none;display:grid;place-items:center;overflow:hidden;border-radius:4px;background:var(--card);color:var(--soft)}
 .rows li.far>.sw{background:var(--rose);color:#000}
 .grip{touch-action:none;cursor:grab}.rows li.drag{z-index:1;background:#333;border-radius:4px;box-shadow:0 8px 24px #000a}
-body.off li[data-key^="yt:"] .t{opacity:.4}
+body.off li[data-key^="yt:"]:not(.hasfile) .t{opacity:.4}
 #toast.act{pointer-events:auto;display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:4px}#toast button{flex:none;min-height:44px;font-weight:700}
 .sure,.sheet .sure svg{color:#ff8a8a}
 .wait svg{animation:beat 1s ease-in-out infinite alternate}@keyframes beat{to{opacity:.35}}
