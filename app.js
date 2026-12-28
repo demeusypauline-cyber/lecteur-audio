@@ -1869,16 +1869,27 @@ async function syncAll(){
 }
 // Où sont les fichiers : dans le Drive, ou encore sur un seul appareil. Chaque appareil partage la liste (raccourcie) de ce qui lui reste à envoyer.
 const tiny=k=>{let h=0;for(let i=0;i<k.length;i++)h=Math.imul(h,31)+k.charCodeAt(i)|0;return (h>>>0).toString(36)};
-const waiting=()=>files.filter(t=>!t.drive).map(t=>tiny(t.key)).sort().join(' '),stored=()=>files.filter(t=>t.drive).length;
+const waiting=()=>files.filter(t=>!t.drive).map(t=>tiny(t.key)).sort().join(' '),stored=()=>files.filter(t=>t.drive).length,owned=()=>files.map(t=>tiny(t.key)).sort().join(' ');
+let driveKeys=get('drive-cles')===null?null:new Set(get('drive-cles').split(' ').filter(Boolean)); // ce que le Drive contient vraiment, relu à chaque synchronisation
+const keepDrive=()=>set('drive-cles',[...driveKeys].join(' '));
+// Les deux appareils comptent de la même façon : la liste du Drive comparée à la liste de chaque appareil.
 function drawCounts(){
  const box=$('counts');box.hidden=!script_();if(box.hidden)return;
- const l=[[deviceName+' (cet appareil)',waiting(),stored()]],n=new Map(),drive=get('drive-n');
- for(const x of Object.values(others))if(typeof x.attente==='string')l.push([x.nom||'Autre appareil',x.attente,x.ici||0]);
- const sent=new Set(files.filter(t=>t.drive).map(t=>tiny(t.key))); // envoyé d'ici entre-temps : l'autre appareil ne le sait pas encore
- for(const d of l){d[1]=new Set(d[1]?d[1].split(' '):[]);for(const k of d[1])if(sent.has(k)){d[1].delete(k);d[2]++}for(const k of d[1])n.set(k,(n.get(k)||0)+1)}
- const both=[...n.values()].filter(x=>x>1).length,out=[],line=(x,v)=>{const p=document.createElement('p'),b=document.createElement('b');p.textContent=x;b.textContent=v===null?'—':v.toLocaleString('fr');p.append(b);out.push(p)},head=x=>{const h=document.createElement('h3');h.textContent=x;out.push(h)};
- line('Titres dans ton Drive',drive===null?null:+drive);
- for(const [nom,w,ici] of l){head(nom);line('Uniquement dans cet appareil',[...w].filter(k=>n.get(k)===1).length);line('Manquants par rapport au Drive',drive===null?null:Math.max(0,drive-ici))}
+ const set_=x=>new Set((x||'').split(' ').filter(Boolean)),D=driveKeys,now=Date.now();
+ let l=[{nom:deviceName,me:true,all:set_(owned())}];
+ const rest=Object.values(others).filter(x=>typeof x.attente==='string').map(x=>({nom:x.nom||'Autre appareil',le:x.le||0,...(typeof x.tous==='string'?{all:set_(x.tous)}:{wait:set_(x.attente),ici:x.ici||0})})).sort((x,y)=>y.le-x.le);
+ for(const x of rest)if(now-x.le<6048e5||!l.some(y=>y.nom===x.nom))l.push(x); // une ancienne installation du même appareil ne compte plus
+ const n=new Map(),out=[],line=(x,v)=>{const p=document.createElement('p'),b=document.createElement('b');p.textContent=x;b.textContent=v===null?'—':v.toLocaleString('fr');p.append(b);out.push(p)},head=x=>{const h=document.createElement('h3');h.textContent=x;out.push(h)};
+ for(const d of l){d.only=[...d.all||d.wait].filter(k=>!D?.has(k));for(const k of d.only)n.set(k,(n.get(k)||0)+1)}
+ line('Titres dans ton Drive',D?D.size:null);
+ for(const d of l.sort((x,y)=>y.nom.localeCompare(x.nom,'fr'))){ // même ordre sur les deux
+  head(d.nom+(d.me?' (cet appareil)':''));
+  line('Titres dans cet appareil',d.all?d.all.size:d.ici+d.wait.size);
+  line('Pas encore dans le Drive',D?d.only.filter(k=>n.get(k)===1).length:null);
+  line('Manquants par rapport au Drive',D?d.all?[...D].filter(k=>!d.all.has(k)).length:Math.max(0,D.size-d.ici-(d.wait.size-d.only.length)):null);
+  if(!d.me&&d.le){const p=document.createElement('p'),t=new Date(d.le);p.className='hint';p.textContent='Dernier changement reçu : '+(dayOf(t)===dayOf(new Date())?'aujourd’hui':t.toLocaleDateString('fr',{day:'numeric',month:'long'}))+' à '+t.toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'})+'.';out.push(p)}
+ }
+ const both=[...n.values()].filter(x=>x>1).length;
  if(both){head('Sur plusieurs appareils');line('Pas encore dans le Drive',both)}
  if(l.length<2){const p=document.createElement('p');p.className='hint';p.textContent='Ton autre appareil apparaîtra ici après sa prochaine synchronisation avec cette version.';out.push(p)}
  box.replaceChildren(...out);
@@ -1886,13 +1897,13 @@ function drawCounts(){
 async function syncStats(){
  saveplays();const key=toShared(),noms={},m={},round=(k,v)=>typeof v==='number'?Math.round(v):v;
  for(const k in playNames)noms[key(k)]=playNames[k];for(const k in mult)m[key(k)]=mult[k];
- const data={v:1,liens:links,artistes:merged,listes:playlists,recents:recents.slice(0,60),nom:deviceName,attente:waiting(),ici:stored(),plays:JSON.parse(JSON.stringify(pack(addPlays({},plays,key)),round)),noms,mult:m},text=JSON.stringify(data);
- const r=await ask('synchro',{appareil:device,vus:Object.fromEntries(Object.entries(others).map(([id,x])=>[id,x.version])),...(text!==sentStats&&{donnees:data})});
+ const data={v:1,liens:links,artistes:merged,listes:playlists,recents:recents.slice(0,60),nom:deviceName,attente:waiting(),ici:stored(),tous:owned(),plays:JSON.parse(JSON.stringify(pack(addPlays({},plays,key)),round)),noms,mult:m},text=JSON.stringify(data);
+ const r=await ask('synchro',{appareil:device,vus:Object.fromEntries(Object.entries(others).map(([id,x])=>[id,x.version])),...(text!==sentStats&&{donnees:{...data,le:Date.now()}})});
  sentStats=text;
  const done=json('sync-mult',{}),local=toLocal();let fresh=false,joinedNow=false;
  for(const a of r.autres){
   if(!a.donnees)continue;fresh=true;
-  others[a.id]={version:a.version,nom:a.donnees.nom,plays:unpack(a.donnees.plays),attente:a.donnees.attente,ici:a.donnees.ici,recents:a.donnees.recents};
+  others[a.id]={version:a.version,nom:a.donnees.nom,plays:unpack(a.donnees.plays),attente:a.donnees.attente,ici:a.donnees.ici,tous:a.donnees.tous,le:a.donnees.le,recents:a.donnees.recents};
   let who_=false;for(const [k,x] of Object.entries(a.donnees.artistes||{}))if(!merged[k]||x.at>merged[k].at){merged[k]=x;who_=true}
   const list_=joinLists(a.donnees.listes);
   if(list_)set('playlists',JSON.stringify(playlists));
@@ -1945,7 +1956,13 @@ const onlyWifi=()=>get('sync-mobile')==='non'&&navigator.connection?.type==='cel
 $('mobile').checked=get('sync-mobile')!=='non';$('mobile').onchange=e=>{set('sync-mobile',e.target.checked?'oui':'non');if(e.target.checked)syncSoon()};
 async function syncFiles(){
  for(let l;(l=json('sync-suppr',[])).length;){try{await ask('supprimer',{id:l[0]})}catch(e){if(!/404/.test(e.message))throw e}set('sync-suppr',JSON.stringify(json('sync-suppr',[]).filter(x=>x!==l[0])))}
- const remote=(await ask('fichiers',{})).fichiers.filter(f=>f.infos.key),live_=new Map(remote.filter(f=>!f.supprime).map(f=>[f.infos.key,f]));let later=0;const state=()=>waiting()+'|'+stored(),was_=state();set('drive-n',live_.size);
+ const listed=(await ask('fichiers',{})).fichiers,remote=listed.filter(f=>f.infos.key),live_=new Map(remote.filter(f=>!f.supprime).map(f=>[f.infos.key,f]));let later=0;const state=()=>waiting()+'|'+owned();let told=state();
+ const tell=async()=>{if(state()!==told){await syncStats();told=state()}};
+ driveKeys=new Set([...live_.keys()].map(tiny));keepDrive();drawCounts();
+ // Copie qui n'existe plus du tout dans le Drive (dossier supprimé…) : si elle manque encore un jour après, elle est renvoyée.
+ {const ids=new Set(listed.map(f=>f.id)),was=json('drive-perdus',{}),lost={};
+  for(const t of files)if(t.drive&&!ids.has(t.drive)&&!live_.has(t.key)){const k=tiny(t.key),d=was[k]||Date.now();if(Date.now()-d>864e5){delete t.drive;await saveFile(t)}else lost[k]=d}
+  set('drive-perdus',JSON.stringify(lost))}
  for(const f of remote)if(f.supprime&&!live_.has(f.infos.key)){const t=files.find(x=>x.drive===f.id);if(t){if(cur===t&&playing())later++;else remove(t,true)}}
  for(const [k,f] of live_){
   const t=files.find(x=>x.key===k);if(!t)continue;
@@ -1965,6 +1982,7 @@ async function syncFiles(){
   if(t.dirty){await ask('infos',{id:t.drive,infos:infosOf(t)});t.dirty=false;await saveFile(t)}
  }
  const up=files.filter(t=>!t.drive&&!live_.has(t.key)),down=[...live_.values()].filter(f=>!files.some(t=>t.key===f.infos.key)),n=up.length+down.length;
+ if(n&&onlyWifi())await tell();
  if(n&&onlyWifi())return many(n,'fichier')+' en attente du Wi-Fi';
  let i=0;
  // un fichier qui échoue est repris une fois, puis laissé pour plus tard sans bloquer les suivants ; trois échecs de suite : le réseau ou Google refuse, on arrête
@@ -1977,10 +1995,11 @@ async function syncFiles(){
   }
  };
  let sent=0;
- for(const t of up){await one('Envoi',()=>sendFile(t));if(t.drive){set('drive-n',+get('drive-n')+1);if(++sent%20===0)await syncStats().catch(()=>{})}if(!$('settings').hidden)drawWatch()} // le nombre en attente baisse à chaque envoi
- for(const f of down){await one('Réception',()=>getFile(f));if(!$('settings').hidden)drawCounts()}
+ try{
+ for(const t of up){await one('Envoi',()=>sendFile(t));if(t.drive){driveKeys.add(tiny(t.key));keepDrive();if(++sent%20===0)await tell().catch(()=>{})}if(!$('settings').hidden)drawWatch()} // le nombre en attente baisse à chaque envoi
+ for(const f of down){await one('Réception',()=>getFile(f));if(++sent%20===0)await tell().catch(()=>{});if(!$('settings').hidden)drawCounts()}
  if(down.length){draw();measure()}
- if(state()!==was_)await syncStats(); // les autres appareils voient le nouveau compte
+ }finally{await tell().catch(()=>{})} // même interrompu, les autres appareils voient le nouveau compte
  return later?many(later,'fichier')+' à la prochaine fois':'';
 }
 // --- lecture en cours : reprise sur un autre appareil
@@ -2017,7 +2036,7 @@ setInterval(()=>{
  if(!navigator.onLine)return;
  if(lastPlay&&sig!==sig_&&(isOn||sig_.endsWith('true'))||now-sentAt>(isOn?15000:20000)&&!document.hidden||isOn&&now-sentAt>15000)tellNow();
  sig_=sig;drawOffer();
- if(!document.hidden&&now-syncAt>18e4)syncAll();
+ if(!document.hidden&&now-syncAt>($('settings').hidden?18e4:2e4))syncAll(); // paramètres ouverts : les comptes se mettent à jour sous ses yeux
 },1000);
 document.addEventListener('visibilitychange',()=>{
  if(!script_())return;
