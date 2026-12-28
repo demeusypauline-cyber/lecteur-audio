@@ -57,6 +57,7 @@ const leadKey=k=>lead.get(k)||k;
 const shown=()=>{regroup();return files.slice().reverse().concat(live()).filter(t=>!lead.has(t.key))};
 function all(){
  const l=shown(),by=sortBy;
+ if(by==='recent')l.sort((x,y)=>(y.at||0)-(x.at||0)); // fichiers et YouTube mélangés, le plus récent en haut ; sans date connue : à la fin, dans l'ordre de YouTube
  if(by==='title')l.sort((x,y)=>cmp(parts(x).title,parts(y).title));
  if(by==='artist')l.sort((x,y)=>cmp(parts(x).artist,parts(y).artist)||cmp(parts(x).title,parts(y).title));
  return l;
