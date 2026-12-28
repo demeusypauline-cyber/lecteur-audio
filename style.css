@@ -1,5 +1,5 @@
 @font-face{font-family:Figtree;src:url(figtree.woff2) format('woff2');font-weight:300 900;font-display:swap}
-:root{--bg:#121212;--card:#282828;--high:#333;--ink:#fff;--soft:#b3b3b3;--rose:#ee8fb0;--safe:env(safe-area-inset-bottom);--nav:56px;color-scheme:dark}
+:root{--bg:#121212;--card:#282828;--high:#333;--ink:#fff;--soft:#b3b3b3;--rose:#ee8fb0;--safe:env(safe-area-inset-bottom);--nav:56px;--row:64px;color-scheme:dark}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.35 Figtree,Roboto,system-ui,sans-serif}
@@ -41,8 +41,6 @@ main>.actions{height:56px;padding-right:64px}
 #stick{position:fixed;top:0;left:0;right:0;z-index:1;background:#4a2434;opacity:0;visibility:hidden}
 #stick>div{height:56px;padding:0 16px;display:flex;align-items:center;font-size:16px;font-weight:700}
 #old{width:100%;margin:4px 0 12px;padding:12px;border-radius:4px;background:#ffffff24;font-weight:600;font-size:14px}
-#list{list-style:none;margin:0;padding:0}
-#list li{display:flex;align-items:center;content-visibility:auto;contain-intrinsic-size:auto 64px}
 .t{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:8px 0;text-align:left}
 .t .n{font-size:15px}
 .x{width:40px;height:48px;display:grid;place-items:center;color:var(--soft);margin-right:-10px;flex:none}
@@ -89,7 +87,8 @@ body.vid .page{padding-bottom:calc(224px + var(--nav) + var(--safe))}
 .chips [aria-pressed=true]{background:var(--rose);color:#000}
 #lib .hint{margin:16px 0 4px;color:var(--soft);font-size:13px}
 .rows{list-style:none;margin:0;padding:0}
-.rows li{display:flex;align-items:center;content-visibility:auto;contain-intrinsic-size:auto 64px}
+.rows li{display:flex;align-items:center}
+.rows .rows:empty{height:calc(var(--n)*var(--row))}#list>.rows:empty,#llist>.rows:empty{height:calc(var(--n)*var(--row))}
 .round{border-radius:50%}
 .none{text-align:center;padding:48px 24px;color:var(--soft)}.none .big{font-size:20px;font-weight:800;color:var(--ink);margin:0 0 6px}.none p{margin:0 0 20px}
 #artist,#album{background:linear-gradient(#8a3a5b,var(--bg) 380px) no-repeat,var(--bg)}
@@ -115,7 +114,7 @@ body.vid .page{padding-bottom:calc(224px + var(--nav) + var(--safe))}
 .tiles strong{display:block;font-size:26px;font-weight:800}.tiles span{font-size:12px;color:var(--soft)}
 .rtop{display:flex;align-items:center;justify-content:space-between;margin-top:16px}.rtop h2{margin:12px 0}
 .lbar{display:flex;align-items:center;justify-content:space-between;gap:16px}#lplay{margin:8px 0}
-.rank{counter-reset:r}.rank li{counter-increment:r}
+.rank{counter-reset:r}[role=dialog]:focus{outline:0}.rank li{counter-increment:r}
 .rank li::before{content:counter(r);min-width:28px;padding-right:8px;flex:none;font-size:18px;font-weight:800;color:var(--rose)}
 #recap .hint{margin:0 0 8px;color:var(--soft);font-size:13px}
 
@@ -189,6 +188,7 @@ body.vid #settings{padding-bottom:calc(224px + var(--nav) + var(--safe))}
 
 /* ---- tablette : la largeur est utilisée ---- */
 @media(min-width:600px){
+:root{--row:72px}
 .page{padding:24px 32px calc(104px + var(--nav) + var(--safe))}#nav button{font-size:12px}
 .hero{flex-direction:row;align-items:flex-end;gap:28px}.hero .hart{width:220px;height:220px}.cards{margin:0 -32px;padding:0 32px 8px}.cards button,.cards .art{width:170px}.cards .art{height:170px}
 main{padding:24px 32px calc(104px + var(--nav) + var(--safe));background-size:100% 420px}
@@ -397,7 +397,7 @@ body.over #toast{bottom:calc(16px + var(--safe))}
 body.ad #seek,body.ad #bar{opacity:.4}
 
 /* bibliothèque sur deux colonnes : tablette et ordinateur, pas téléphone couché */
-@media(min-width:600px) and (min-height:500px){#llist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}#llist li{min-width:0}}
+@media(min-width:600px) and (min-height:500px){#llist>.rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}#llist>.rows:empty{height:calc(var(--n2)*var(--row))}#llist li{min-width:0}}
 
 #lspan{margin:12px -16px 0}#lspan[hidden]{display:none}
 
