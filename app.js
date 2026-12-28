@@ -5,7 +5,12 @@ const json=(k,d)=>{try{return JSON.parse(get(k))||d}catch(e){return d}};
 const fmt=s=>{s=Math.floor(s||0);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(s%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+x:m+':'+x};
 // Message en bas de l'écran ; il s'efface seul, sauf pendant une opération en cours (« … »).
 let toastEnd;
-const say=t=>{const e=$('toast');clearTimeout(toastEnd);e.textContent=t;e.hidden=!t;if(t&&!t.endsWith('…'))toastEnd=setTimeout(()=>{e.hidden=true},5000)};
+// undo : bouton « Annuler » dans le message.
+const say=(t,undo)=>{
+ const e=$('toast');clearTimeout(toastEnd);e.textContent=t;e.hidden=!t;e.classList.toggle('act',!!undo);
+ if(undo){const b=document.createElement('button');b.textContent='Annuler';b.onclick=()=>{say('');undo()};e.append(b)}
+ if(t&&!t.endsWith('…'))toastEnd=setTimeout(()=>{e.hidden=true},undo?8000:5000);
+};
 const icon=(e,n)=>e.querySelector('use').setAttribute('href','#i-'+n);
 
 // Une panne imprévue s'affiche au lieu de rester muette.
@@ -14,7 +19,7 @@ addEventListener('unhandledrejection',e=>{if(e.reason?.message&&e.reason.name!==
 
 // Écrans superposés : le bouton Retour d'Android ferme celui du dessus.
 const layers=[],TABS=['lib','recap'];let closed=null;
-const menuOpen=()=>['sheet','sortsheet','fileq','pairsheet','fusesheet','joinsheet','editsheet'].includes(layers.at(-1)); // la vidéo passe alors en haut, au-dessus du menu
+const menuOpen=()=>['sheet','sortsheet','fileq','pairsheet','fusesheet','joinsheet','editsheet','sleepsheet'].includes(layers.at(-1)); // la vidéo passe alors en haut, au-dessus du menu
 function show(id){
  if(layers.includes(id))return;layers.push(id);$(id).hidden=false;history.pushState(layers.length,'');lock();ui();
  const box=$(id).querySelector('[role=dialog]');if(box){box.from=document.activeElement;box.tabIndex=-1;box.scrollTop=0;box.focus({preventScroll:true})} // clavier et lecteur d'écran : on entre dans le menu
@@ -220,7 +225,7 @@ function draw(){
  e.querySelector('.pill').hidden=!!q;
  $('old').hidden=!yt.some(t=>!t.link&&!t.dur&&!t.artist);
  {const sec=rows.reduce((x,t)=>x+(t.dur||0),0);$('count').textContent=many(rows.length,'titre')+(sec?' • '+(rows.some(t=>!t.dur)?'plus de ':'')+spent(sec):'')} // durée totale ; « plus de » tant que certaines durées manquent
- paint($('list'),rows,t=>row(t,rows,'Titres likés'));
+ const list=q?all():rows;paint($('list'),rows,t=>row(t,list,'Titres likés')); // titre trouvé par la recherche : le reste de la liste suit, la musique ne s'arrête pas
  mark();drawPages();
 }
 // Longue liste : découpée en blocs de 40 lignes, et seuls ceux proches de l'écran existent vraiment. Un bloc vide garde sa hauteur (style.css).
@@ -239,7 +244,7 @@ function btn(cls,name,ic,go){const b=document.createElement('button');b.classNam
 // Nouvelle file de lecture ; son nom s'affiche en haut de l'écran du morceau.
 function setQueue(rows,from){queue=rows;mixFor=null;$('from').textContent=from}
 function row(t,rows,from){
- const li=document.createElement('li'),b=document.createElement('button');li.dataset.key=t.key;
+ const li=document.createElement('li'),b=document.createElement('button');li.dataset.key=t.key;li.track=t;
  b.className='t';b.append(art(t),label(t));b.onclick=()=>{setQueue(rows,from);load(t,true)};li.append(b);
  if(t.id)li.append(btn('x sh','Partager '+t.name,'share',()=>share(t)));
  if(t.orig||under.has(t.key))li.append(btn('x sh','Titres fusionnés : '+parts(t).title,'merge',()=>openFused(t)));
@@ -451,7 +456,8 @@ const noteText=t=>'Note '+noteOf(t).toLocaleString('fr',{maximumFractionDigits:n
 // n = titre lancé hors tirage au sort complet (sans aléatoire, ou en arrière-plan avec seulement les fichiers) : ni +20 % ni −20 % (choix de Pauline).
 const DAILY=['j','f','s','p','n'];
 let votes=false; // le titre en cours a-t-il le droit de changer sa note ? Décidé au moment où il est lancé.
-const fairPlay=()=>on('shuf')&&!(document.hidden&&get('yt-fond')==='non');
+const filesOnly=()=>!navigator.onLine||document.hidden&&get('yt-fond')==='non'; // hors connexion, ou en arrière-plan quand YouTube s'y coupe
+const fairPlay=()=>on('shuf')&&!filesOnly();
 function vote(t,L,d,may=votes){if(may){mark_(L,t.key);score(t,d)}else mark_('n',t.key)}
 function mark_(L,k){const d=new Date(),M=plays[monthOf(d)]||={t:{},h:Array(24).fill(0),d:{}},D=(M[L]||={})[dayOf(d)]||={};D[k]=(D[k]||0)+1;dirty=true}
 function skip(){
@@ -569,7 +575,7 @@ function drawLive(){
  $('rlive').hidden=!full;if(sig===liveSig&&$('rlives').children.length===l.length)return;liveSig=sig;
  const nums=[]; // même nombre affiché : même numéro
  $('rlives').replaceChildren(...l.map(([k,v],i)=>{const t=by.get(k),li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,spent(v)+' cette semaine'].filter(Boolean).join(' • ');nums.push(i&&spent(v)===spent(l[i-1][1])?nums[i-1]:i+1);li.style.counterSet='r '+nums[i];
-  b.className='t';b.append(art(t),x);b.onclick=()=>{setQueue(all_,'Mes musiques du moment');load(t,true)};li.dataset.key=k;li.append(b);return li}));halves();mark();
+  b.className='t';b.append(art(t),x);b.onclick=()=>{setQueue(all_,'Mes musiques du moment');load(t,true)};li.dataset.key=k;li.track=t;li.append(b);return li}));halves();mark();
 }
 setInterval(()=>{if(!document.hidden&&layers.at(-1)==='recap')drawLive()},5000);
 function drawChart(){
@@ -651,7 +657,7 @@ function drawRecap(){
   const best=songs.filter(s=>!s.t.gone).slice(0,50).map(s=>s.t),name='Mes titres les plus écoutés';
   $('rplay').onclick=()=>{if(best.length)start(best,name)};
   const hist=history_(sum,inSpan);liveSig='';chartFive=null;drawLive();
-  $('rsongs').replaceChildren(...songs.slice(0,10).map((s,i)=>{const li=item(s.t,parts(s.t).title,[parts(s.t).artist,spent(s.sec)].filter(Boolean).join(' • '),s.t.gone?null:()=>{setQueue(best,name);load(s.t,true)});li.dataset.key=s.t.key;const m=moved_(hist,s.t.key,i+1);if(m)li.append(m);return li}));
+  $('rsongs').replaceChildren(...songs.slice(0,10).map((s,i)=>{const li=item(s.t,parts(s.t).title,[parts(s.t).artist,spent(s.sec)].filter(Boolean).join(' • '),s.t.gone?null:()=>{setQueue(best,name);load(s.t,true)});li.dataset.key=s.t.key;if(!s.t.gone)li.track=s.t;const m=moved_(hist,s.t.key,i+1);if(m)li.append(m);return li}));
   $('rartists').replaceChildren(...artists.slice(0,10).map(g=>item(g.t,g.name,spent(g.sec),()=>openPage('artist',g.k),true)));
   $('ralb').hidden=!albums.length;
   $('ralbums').replaceChildren(...albums.slice(0,10).map(g=>item(g.t,albumOf(g.t),parts(g.t).artist+' • '+spent(g.sec),()=>openPage('album',g.k))));
@@ -667,7 +673,7 @@ const script=src=>new Promise((ok,ko)=>{const s=document.createElement('script')
 function getPlayer(){
  return ready||(ready=new Promise((ok,ko)=>{
   window.onYouTubeIframeAPIReady=()=>{player=new YT.Player('yt',{width:'100%',height:'100%',playerVars:{playsinline:1,rel:0,controls:0,iv_load_policy:3},
-   events:{onReady:()=>ok(player),onAutoplayBlocked:()=>say('Appuie sur Lecture pour reprendre.'),
+   events:{onReady:()=>ok(player),onAutoplayBlocked:()=>{asked=0;say('Appuie sur Lecture pour reprendre.')},
     onStateChange:e=>{if(!cur?.id)return;if(e.data===1){refusals=0;retry=false;player.unloadModule?.('captions');a.pause();player.setPlaybackRate?.(+$('rate').value)}if(e.data===2)ytPaused();if(e.data===0)ended();ui()},
     onError:e=>refused(e.data)}})};
   setTimeout(()=>{if(!player?.getPlayerState&&cur?.id&&ready)say('YouTube met du temps à répondre : vérifie ta connexion.')},15000);
@@ -799,6 +805,9 @@ function refused(code){
 }
 const ytOk=()=>cur?.id&&player?.getPlayerState&&player.getVideoData?.()?.video_id===cur.id;
 const playing=()=>cur?.id?!!player?.getPlayerState&&player.getPlayerState()===1:!a.paused;
+// Titre YouTube demandé, pas encore parti : le bouton montre déjà « pause » et bat doucement.
+let asked=0;
+const loading=()=>{if(!cur?.id||playing())return false;const s=ytOk()?player.getPlayerState():-1;return s===3||s===-1&&Date.now()-asked<10000};
 const time=()=>cur?.id?(ytOk()?player.getCurrentTime():0):a.currentTime;
 const length=()=>cur?.id?(ytOk()?player.getDuration():0):(isFinite(a.duration)?a.duration:0);
 let soughtAt=0;
@@ -822,12 +831,14 @@ let url=null,resume=false;
 function savePos(){if(cur?.file&&a.currentTime>0)set('pos:'+cur.key,a.ended?0:a.currentTime)}
 let startAt=0;
 async function load(t,go,at=0){
+ if(t.id&&go&&!navigator.onLine)return say('Pas de connexion internet : seuls tes fichiers peuvent être lus.');
+ asked=t.id&&go?Date.now():0;
  startAt=at;retry=false;leave=0;bgTry=t.id&&go&&document.hidden?Date.now():0;
  if(cur&&!won&&heardPart()>=.3)mark_('p',cur.key);
  heard=content=posAt=0;counted=won=false;votes=fairPlay();
  savePos();cur=t;atKey=t.key;if(go)say('');set('last',t.key);
  a.pause();if(player?.pauseVideo)player.pauseVideo();
- $('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;art(t,$('mart'));{const c=document.querySelector('.cover'),p=picOf(t)||(t.orig?'https://i.ytimg.com/vi/'+t.orig.id+'/mqdefault.jpg':'');c.textContent='';if(p){const i=new Image();i.alt='';i.onerror=orOwn(i,t);i.src=p;c.append(i)}}
+ $('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;document.title=parts(t).title+(parts(t).artist?' • '+parts(t).artist:'');art(t,$('mart'));{const c=document.querySelector('.cover'),p=picOf(t)||(t.orig?'https://i.ytimg.com/vi/'+t.orig.id+'/mqdefault.jpg':'');c.textContent='';if(p){const i=new Image();i.alt='';i.onerror=orOwn(i,t);i.src=p;c.append(i)}}
  syncMediaSession(true);
  showLike(false);
  if(t.id){
@@ -844,7 +855,7 @@ function toggle(){
  leave=bgTry=0; // pause voulue : elle ne dit rien sur l'arrière-plan
  if(cur?.id&&!playing()&&!bgPlays(cur)&&bgStep())return;
  if(!cur){const r=found();if(!r.length)return say('Ajoute d’abord un titre.');setQueue(r,'Titres likés');return load(r[0],true)}
- if(cur.id){if(player?.getPlayerState?.()===1){player.pauseVideo();return}if(!ytOk())return load(cur,true);player.playVideo()}
+ if(cur.id){if(player?.getPlayerState?.()===1||loading()&&player?.pauseVideo){asked=0;player.pauseVideo();return}if(!ytOk())return load(cur,true);player.playVideo()}
  else a.paused?a.play().catch(e=>{if(e.name!=='AbortError')say('Ce fichier ne peut pas être lu.')}):a.pause();
 }
 const on=id=>$(id).getAttribute('aria-pressed')==='true';
@@ -852,7 +863,7 @@ const on=id=>$(id).getAttribute('aria-pressed')==='true';
 // 'yt-fond' : 'oui' ou 'non', propre à cet appareil, revu à chaque sortie de l'appli avec un titre YouTube en cours.
 let leave=0,leavePos=0,bgTry=0;
 const bgFound=v=>{leave=bgTry=0;if(get('yt-fond')!==v)set('yt-fond',v)};
-const bgPlays=t=>!document.hidden||!t.id||get('yt-fond')!=='non';
+const bgPlays=t=>!t.id||!filesOnly();
 document.addEventListener('visibilitychange',()=>{bgTry=0;leave=document.hidden&&cur?.id&&playing()?Date.now():0;leavePos=leave?time():0});
 function ytPaused(){if(document.hidden&&leave&&Date.now()-leave<12000)bgFound('non')} // coupé par YouTube juste après la sortie
 setInterval(()=>{
@@ -871,13 +882,36 @@ function bgStep(){
 }
 function step(d){
  if(!cur)return;
- if(d>0&&document.hidden&&get('yt-fond')==='non'){const o=order(),n=upnext[0]||o[here(o)+1];if(n&&!bgPlays(n)&&bgStep())return true}
+ if(d>0&&filesOnly()){const o=order(),n=upnext[0]||o[here(o)+1];if(n&&!bgPlays(n)&&bgStep())return true}
  if(d>0&&upnext.length){playNext(0);return true}
  const o=order(),n=o.length,i=here(o);if(!n)return;
  let k=d<0&&cur.key!==atKey&&i>=0?i:i+d;if(on('rep')&&!on('shuf'))k=(k+n)%n;
  if(o[k]){if(on('shuf'))mixAt=k;load(o[k],true);return true}
 }
-function ended(){if(cur?.file)set('pos:'+cur.key,0);step(1)}
+function ended(){
+ const t=cur,k=atKey;if(t?.file)set('pos:'+t.key,0);
+ if(sleepEnd){setSleep(0);say('Bonne nuit : la musique s’est arrêtée à la fin du titre.');return ui()}
+ if(t&&get('rep')==='2'){load(t,true);atKey=k;votes=false;return} // « Répéter ce titre » : ce n'est pas un tirage au sort, la note ne bouge pas
+ if(step(1)||get('suite')==='non'||$('from').textContent==='Titres likés')return;
+ const l=all(),ok=l.filter(bgPlays),n=on('shuf')?pick(ok):ok[0];if(n){setQueue(l,'Titres likés');load(n,true)} // album ou artiste fini : la musique continue
+}
+// Précédent : après 3 secondes d'écoute, revient d'abord au début du titre, comme Spotify.
+const prev=()=>{if(cur&&time()>3&&length()&&!inAd()){seek(0);ui()}else step(-1)};
+// ---------- minuteur de veille ----------
+let sleepAt=0,sleepEnd=false;
+function setSleep(x){sleepEnd=x==='end';sleepAt=x>0?Date.now()+x*6e4:0;drawSleep()}
+function drawSleep(){
+ const on_=sleepEnd||sleepAt>0,m=Math.max(1,Math.ceil((sleepAt-Date.now())/6e4)),left=sleepEnd?'Fin du titre':m+' min';
+ $('sleep').classList.toggle('lit',on_);$('sleft').textContent=on_?left:'';$('sleep').setAttribute('aria-label','Minuteur de veille'+(on_?' : '+left:''));
+ $('snow').textContent=sleepEnd?'La musique s’arrêtera à la fin du titre.':on_?'La musique s’arrêtera dans '+many(m,'minute')+'.':'';$('soff').hidden=!on_;
+}
+for(const b of $('sleepsheet').querySelectorAll('button'))b.onclick=()=>{const x=b.dataset.min;setSleep(x==='end'?x:+x);back();say(x==='end'?'La musique s’arrêtera à la fin du titre.':+x?'La musique s’arrêtera dans '+(x==='60'?'1 heure':x+' minutes')+'.':'Minuteur désactivé.')};
+$('sleep').onclick=()=>{drawSleep();show('sleepsheet')};
+setInterval(()=>{
+ if(!sleepAt)return;drawSleep();const left=sleepAt-Date.now();
+ if(cur?.file)a.volume=left<8000?Math.max(0,left/8000):1; // un fichier baisse doucement avant de s'arrêter
+ if(left>0)return;setSleep(0);if(cur&&(playing()||loading())){leave=bgTry=asked=0;cur.id?player?.pauseVideo?.():a.pause();say('Bonne nuit : la musique est en pause.')}a.volume=1;
+},1000);
 
 // ---------- affichage ----------
 function place(){
@@ -890,7 +924,8 @@ function place(){
 }
 function ui(){
  $('mini').hidden=!cur;$('like').hidden=$('mlike').hidden=$('share').hidden=!cur?.id;
- const p=!!cur&&playing();
+ const wait=loading(),p=!!cur&&(wait||playing());for(const id of ['play','mplay'])$(id).classList.toggle('wait',wait);
+ if(open_())fitTitle();
  $('play').classList.toggle('on',p);$('play').setAttribute('aria-label',p?'Pause':'Lecture');
  for(const id of ['mplay','mix'])icon($(id),p?'pause':'play');
  for(const k of ['artist','album'])icon($(k).querySelector('.pgo'),p&&$(k).group===queue?'pause':'play');
@@ -913,7 +948,7 @@ a.onerror=()=>{ // fichier abîmé : la musique continue avec le suivant (5 de s
 };
 a.addEventListener('playing',()=>{broken=0});
 $('play').onclick=$('mplay').onclick=toggle;
-$('prev').onclick=()=>step(-1);$('next').onclick=$('mnext').onclick=skip;
+$('prev').onclick=prev;$('next').onclick=$('mnext').onclick=skip;
 // Le doigt sur la barre montre l'endroit ; le morceau n'y va qu'une fois, quand on lâche.
 let sliding=false;
 $('seek').oninput=e=>{sliding=true;const v=e.target.value;e.target.style.setProperty('--p',v/10+'%');$('cur').textContent=fmt(v/1000*length())};
@@ -922,7 +957,11 @@ for(const k of ['pointercancel','blur'])$('seek').addEventListener(k,()=>{slidin
 $('rate').value=get('rate')||'1';
 $('rate').onchange=e=>{set('rate',e.target.value);a.playbackRate=+e.target.value;player?.setPlaybackRate?.(+e.target.value)};
 const flag=(id,v)=>{for(const e of id==='shuf'?[$('shuf'),$('lshuf'),...document.querySelectorAll('.pshuf')]:[$(id)])e.setAttribute('aria-pressed',v);set(id,v?'1':'0');if(id==='shuf')mixFor=null;if(layers.includes('fileq'))drawQueue()};
-for(const id of ['shuf','rep']){flag(id,get(id)==='1');$(id).onclick=()=>flag(id,!on(id))}
+flag('shuf',get('shuf')==='1');$('shuf').onclick=()=>flag('shuf',!on('shuf'));
+// Répéter : non, la liste, ce titre.
+const setRep=n=>{flag('rep',n>0);set('rep',n);icon($('rep'),n===2?'repeat1':'repeat');$('rep').setAttribute('aria-label',['Répéter : non','Répéter la liste','Répéter ce titre'][n])};
+setRep(+get('rep')||0);$('rep').onclick=()=>{const n=((+get('rep')||0)+1)%3;setRep(n);say(['Répétition arrêtée','La liste se répète','Ce titre se répète'][n])};
+$('suite').checked=get('suite')!=='non';$('suite').onchange=e=>set('suite',e.target.checked?'oui':'non');
 for(const e of [$('lshuf'),...document.querySelectorAll('.pshuf')])e.onclick=()=>flag('shuf',!on('shuf'));
 $('open').onclick=()=>show('np');
 $('close').onclick=back;
@@ -936,12 +975,49 @@ function swipe(el,down){
   else if(down&&dy>90&&dy>2*Math.abs(dx)&&$('np').scrollTop<=0)back();
  },{passive:true});
 }
+// Titre trop long pour l'écran du morceau : il défile doucement.
+let fitted='';const open_=()=>!$('np').hidden;
+function fitTitle(){
+ const e=$('now'),k=e.textContent+innerWidth;if(k===fitted)return;fitted=k;e.classList.remove('long');const over=e.scrollWidth-e.clientWidth;
+ if(over>2){e.style.setProperty('--over',-over-4+'px');e.style.setProperty('--t',Math.max(5,over/22+3)+'s');e.classList.add('long')}
+}
+// Appui long sur un titre : ses options. Glisser un titre vers la droite : file d'attente.
+{let g=null,timer=0,eat=0;const end=()=>{clearTimeout(timer);const x=g;g=null;if(x?.mode==='slide'){x.li.classList.remove('slide','far');x.sw.remove()}return x};
+ document.addEventListener('touchstart',e=>{
+  end();const li=e.target.closest?.('li');if(!li?.track||e.touches.length>1)return;const me=g={li,x:e.touches[0].clientX,y:e.touches[0].clientY,mode:''};
+  timer=setTimeout(()=>{if(g===me&&!me.mode){me.mode='held';navigator.vibrate?.(12);sheet(li.track)}},480);
+ },{passive:true});
+ document.addEventListener('touchmove',e=>{
+  if(!g||g.mode==='held')return;const dx=e.touches[0].clientX-g.x,dy=Math.abs(e.touches[0].clientY-g.y);
+  if(!g.mode){
+   if(dy>10||dx<-10)return void end();if(dx<14||dx<1.5*dy)return;if(g.li.track.no)return void end();
+   clearTimeout(timer);g.mode='slide';g.li.classList.add('slide');g.sw=document.createElement('span');g.sw.className='sw';g.sw.innerHTML='<svg aria-hidden="true"><use href="#i-queue"/></svg>';g.li.append(g.sw);
+  }
+  g.d=Math.min(110,Math.max(0,dx-14));const far=g.d>64;if(far&&!g.li.classList.contains('far'))navigator.vibrate?.(8);g.li.classList.toggle('far',far);g.li.style.setProperty('--d',g.d+'px');
+ },{passive:true});
+ document.addEventListener('touchend',()=>{const x=end();if(!x?.mode)return;eat=Date.now();if(x.mode==='slide'&&x.d>64)enqueue(x.li.track)},{passive:true});
+ document.addEventListener('touchcancel',end,{passive:true});
+ document.addEventListener('click',e=>{if(Date.now()-eat<350){eat=0;e.preventDefault();e.stopPropagation()}},true); // le doigt qu'on relève n'est pas un toucher
+ document.addEventListener('contextmenu',e=>{const li=e.target.closest?.('li');if(!li?.track)return;e.preventDefault();if(!g&&!menuOpen())sheet(li.track)}); // clic droit sur ordinateur
+}
+// Clavier : espace, flèches (10 secondes), Échap, / pour chercher.
+document.addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.key==='Escape'&&layers.length){e.preventDefault();return void back()}
+ if(/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))return;
+ if(e.key===' '&&e.target.tagName!=='BUTTON'&&cur){e.preventDefault();toggle()}
+ else if((e.key==='ArrowRight'||e.key==='ArrowLeft')&&cur&&!menuOpen()){e.preventDefault();seek(time()+(e.key==='ArrowRight'?10:-10));ui()}
+ else if(e.key==='/'&&!layers.length){e.preventDefault();$('q').focus()}
+});
+// Hors connexion : les titres YouTube sont grisés, la musique continue avec les fichiers.
+const netState=()=>document.body.classList.toggle('off',!navigator.onLine);netState();
+addEventListener('offline',()=>{netState();if(yt.length)say('Hors connexion : la musique continue avec tes fichiers.')});
+addEventListener('online',()=>{netState();syncSoon();auto()});
 swipe($('mini'));swipe($('stage'),true);
 // Un seul bouton Lecture : il défile avec la page puis reste collé en haut (style.css). Seul le bandeau derrière lui apparaît, en fondu suivant le doigt.
 const band=()=>{const top=parseFloat(getComputedStyle($('mix')).top),v=Math.max(0,Math.min(1,(scrollY-document.querySelector('main>.actions').offsetTop+top)/16+1)),s=$('stick');s.style.opacity=v;s.style.visibility=v?'visible':'hidden';s.querySelector('span').style.opacity=Math.max(0,v*3-2)};
 addEventListener('scroll',band,{passive:true});addEventListener('resize',band);
 $('np').onscroll=place;addEventListener('resize',place);{let w=innerWidth;addEventListener('resize',()=>{if(innerWidth!==w){w=innerWidth;if(layers.includes('recap')){drawRecap();mark()}}})}addEventListener('pagehide',savePos);
-if('mediaSession'in navigator)for(const [k,f] of Object.entries({play:toggle,pause:toggle,previoustrack:()=>step(-1),nexttrack:skip,seekbackward:()=>seek(time()-10),seekforward:()=>seek(time()+10),seekto:d=>seek(d.seekTime)}))try{navigator.mediaSession.setActionHandler(k,f)}catch(e){}
+if('mediaSession'in navigator)for(const [k,f] of Object.entries({play:toggle,pause:toggle,previoustrack:prev,nexttrack:skip,seekbackward:()=>seek(time()-10),seekforward:()=>seek(time()+10),seekto:d=>seek(d.seekTime)}))try{navigator.mediaSession.setActionHandler(k,f)}catch(e){}
 
 // ---------- fichiers du téléphone ----------
 const store=m=>db.transaction('t',m).objectStore('t');
@@ -1915,17 +1991,28 @@ $('like').onclick=$('mlike').onclick=async()=>{
  const t=cur;if(!t?.id)return;
  if(!linked())return say(NOLINK);
  const liked=!on('like');showLike(liked);
- try{await rate(t,liked);say(liked?'Ajouté aux Titres likés':'Retiré des Titres likés')}
+ try{await rate(t,liked);liked?say('Ajouté aux Titres likés'):say('Retiré des Titres likés',()=>relike(t))}
  catch(e){if(t===cur)showLike(!liked);say('YouTube a refusé : '+e.message)}
 };
 $('share').onclick=()=>share(cur);
 // ---------- file d’attente ----------
+const spot=e=>[...$('qup').children].indexOf(e.closest('li')); // place actuelle, même après un déplacement
+// Poignée : on tire le titre pour changer l'ordre. Au clavier : flèches haut et bas.
+function grip(li,t){
+ const b=btn('x grip','Déplacer '+t.name,'grip',null);let y=0;
+ const move=d=>{const i=spot(li),k=i+d;if(k<0||k>=upnext.length)return false;const [x]=upnext.splice(i,1);upnext.splice(k,0,x);d>0?li.nextElementSibling.after(li):li.previousElementSibling.before(li);return true};
+ b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);y=e.clientY;li.classList.add('drag')};
+ b.onpointermove=e=>{if(!li.classList.contains('drag'))return;const h=li.offsetHeight;let d=e.clientY-y;while(d>h*.6&&move(1)){y+=h;d-=h}while(d<-h*.6&&move(-1)){y-=h;d+=h}li.style.transform='translateY('+d+'px)'};
+ b.onpointerup=b.onpointercancel=()=>{li.classList.remove('drag');li.style.transform=''};
+ b.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();e.stopPropagation();move(e.key==='ArrowDown'?1:-1);b.focus()}};
+ return b;
+}
 function drawQueue(){
- const line=(t,go,drop)=>{const li=document.createElement('li'),b=document.createElement('button');b.className='t';b.append(art(t),label(t));b.onclick=go;li.append(b);if(drop)li.append(btn('x','Retirer '+t.name+' de la file d’attente','x',drop));return li};
+ const line=(t,go,drop)=>{const li=document.createElement('li'),b=document.createElement('button');b.className='t';b.append(art(t),label(t));b.onclick=go;li.append(b);if(drop)li.append(btn('x','Retirer '+t.name+' de la file d’attente','x',drop),grip(li,t));li.dataset.key=t.key;return li};
  const next=coming(),some=next.slice(0,50);
  $('qnow').replaceChildren(...(cur?[line(cur,back)]:[]));if(cur)$('qnow').firstChild.dataset.key=cur.key;
  $('qhand').hidden=!upnext.length;
- $('qup').replaceChildren(...upnext.map((t,i)=>line(t,()=>playNext(i),()=>{upnext.splice(i,1);drawQueue()})));
+ $('qup').replaceChildren(...upnext.map((t,i)=>line(t,function(){playNext(spot(this))},function(){upnext.splice(spot(this),1);drawQueue()})));
  $('qlist').hidden=!next.length;$('qfrom').textContent='À suivre : '+$('from').textContent;
  $('qnext').replaceChildren(...some.map((t,i)=>line(t,()=>{if(on('shuf'))mixAt+=i+1;load(t,true)})));
  const more=next.length-some.length;$('qmore').hidden=!more;$('qmore').textContent='et '+many(more,'autre titre').replace('autre titre','autre'+(more>1?'s':'')+' titre');
@@ -1981,12 +2068,13 @@ $('mix').onclick=()=>{
 };
 let picked=null;
 function sheet(t){
- picked=t;$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t)+' • '+noteText(t);art(t,$('sart'));
+ picked=t;$('sdel').classList.remove('sure');$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t)+' • '+noteText(t);art(t,$('sart'));
  $('sunswap').hidden=groupOf(t).length<2&&!t.orig;$('ssave').hidden=$('sedit').hidden=!t.file;$('sdel').lastChild.data=t.file&&originals(t).length?'Supprimer du lecteur et de l’appareil':'Retirer du lecteur';$('snext').hidden=!!t.no;$('sback').hidden=t.no!=='err';$('sshare').hidden=$('smusic').hidden=!t.id;artistRows(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
  show('sheet');
 }
-for(const id of ['sheet','sortsheet','fileq','pairsheet','fusesheet','joinsheet','editsheet'])$(id).onclick=e=>{if(e.target===$(id))back()};
-$('snext').onclick=async()=>{await back();if(!cur){setQueue(found(),'Titres likés');return load(picked,true)}upnext.push(picked);say('Ajouté à la file d’attente')};
+for(const id of ['sheet','sortsheet','fileq','pairsheet','fusesheet','joinsheet','editsheet','artsheet','dirsheet','sleepsheet'])$(id).onclick=e=>{if(e.target===$(id))back()};
+$('snext').onclick=async()=>{await back();enqueue(picked)};
+function enqueue(t){if(!cur){setQueue(all(),'Titres likés');return load(t,true)}upnext.push(t);if(layers.includes('fileq'))drawQueue();say('« '+parts(t).title+' » ajouté à la file d’attente')}
 $('sback').onclick=async()=>{await back();picked.no='';set('yt-tracks',JSON.stringify(yt));draw();say('Titre remis dans ta liste.')};
 $('sedit').onclick=async()=>{await back();openEdit(picked)};
 $('editf').onsubmit=async e=>{
@@ -2012,16 +2100,18 @@ $('ssave').onclick=()=>{
  l.href=URL.createObjectURL(t.file);l.download=[p.artist,p.title].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|]/g,'_')+ext;l.click();setTimeout(()=>URL.revokeObjectURL(l.href),6e4);say('Fichier enregistré dans Téléchargements.');
 };
 $('sdel').onclick=async()=>{
- const t=picked;if(!t.file){await back();return dropYt(t)}
- const has=originals(t).length>0;
- if(has&&!t.drive&&!confirm('« '+parts(t).title+' » n’est pas encore copié dans ton Drive. Le supprimer pour de bon ?'))return;
+ const t=picked;if(!t.file){await back();dropYt(t);return say('« '+parts(t).title+' » retiré.',()=>{if(yt.includes(t))return;yt.push(t);set('yt-tracks',JSON.stringify(yt));draw()})}
+ const has=originals(t).length>0,b=$('sdel');
+ if(!b.classList.contains('sure')){b.classList.add('sure');b.lastChild.data=has&&!t.drive?'Pas encore dans ton Drive : toucher encore pour supprimer':'Toucher encore pour supprimer';b.at=Date.now();return}
+ if(Date.now()-b.at<400)return; // double toucher involontaire
  const [done,failed]=has?await eraseOriginals(t):[0,0];await back();remove(t);drawWatch();
  if(failed)say('Retiré du lecteur, mais Chrome n’a pas pu supprimer l’original.');else if(done)say(t.drive?'Supprimé du lecteur et de cet appareil. Copie gardée 30 jours dans la corbeille de Drive.':'Supprimé du lecteur et de cet appareil.');
 };
+async function relike(t){try{await rate(t,true);if(t.id===cur?.id)showLike(true);say('Remis dans tes Titres likés')}catch(e){say('YouTube a refusé : '+e.message)}}
 $('sunlike').onclick=async()=>{
  await back();const t=picked;
  if(!linked())return say(NOLINK);
- try{await rate(t,false);if(t.id===cur?.id)showLike(false);say('Retiré des Titres likés')}
+ try{await rate(t,false);if(t.id===cur?.id)showLike(false);say('Retiré des Titres likés',()=>relike(t))}
  catch(e){say('YouTube a refusé : '+e.message)}
 };
 function videoId(text){
