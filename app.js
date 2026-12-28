@@ -112,7 +112,7 @@ function unqueue(t){
 }
 // Titres qui suivent dans la liste, dans l'ordre où ils seront lus.
 function coming(){const o=order(),i=here(o);return on('rep')&&!on('shuf')?o.slice(i+1).concat(o.slice(0,Math.max(i,0))):o.slice(i+1)}
-function playNext(i){if(!upnext[i])return;if(!navigator.onLine&&!bgPlays(upnext[i]))return load(upnext[i],true);const k=atKey,[t]=upnext.splice(0,i+1).slice(-1);load(t,true);atKey=k}
+function playNext(i){if(!upnext[i])return;if(!netOk()&&!bgPlays(upnext[i]))return load(upnext[i],true);const k=atKey,[t]=upnext.splice(0,i+1).slice(-1);load(t,true);atKey=k}
 
 // Pochette contenue dans un fichier du téléphone.
 const pics=new WeakMap();
@@ -361,8 +361,9 @@ function midNote(){
  for(const [d,D] of turns())if(n-d>=0&&n-d<MONTHS3)for(const [k,[f,,s]] of Object.entries(D))m[k]=(m[k]??1)*1.2**f*.8**s;
  return t=>(under.get(t.key)||[]).reduce((x,u)=>x*(m[u.key]??1),100*(m[t.key]??1));
 }
+const NUM0=new Intl.NumberFormat('fr',{maximumFractionDigits:0}),NUM1=new Intl.NumberFormat('fr',{maximumFractionDigits:1}); // préparés une fois : bien plus rapide sur des milliers de titres
 function drawRank(){
- const long=rankSpan!=='mid',note_=long?noteOf:midNote(),text=n=>'Note '+n.toLocaleString('fr',{maximumFractionDigits:n<10?1:0});
+ const long=rankSpan!=='mid',note_=long?noteOf:midNote(),text=n=>'Note '+(n<10?NUM1:NUM0).format(n);
  for(const b of $('lspan').children)b.setAttribute('aria-pressed',(b.dataset.s==='long')===long);
  const q=$('lq').value.trim(),is=matcher(q),every_=Object.values(allPlays()),plays_=k=>every_.reduce((x,M)=>x+(M.t[k]?.[1]||0),0);
  const l=shown().map(t=>[t,note_(t),plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
@@ -432,7 +433,17 @@ function newRow(){
 }
 // Donner un nom, le changer, supprimer.
 let naming='';
-function nameList(id){naming=id;$('ntitle').textContent=id?'Modifier la playlist':'Nouvelle playlist';$('nname').value=id?playlists[id].name:'';$('nname').placeholder=id?'':freeName();$('ndel').hidden=!id;show('namesheet');if(!id)$('nname').focus()}
+function nameList(id){naming=id;$('ntitle').textContent=id?'Modifier la playlist':'Nouvelle playlist';$('nname').value=id?playlists[id].name:'';$('nname').placeholder=id?'':freeName();$('ndel').hidden=!id;drawOrder();show('namesheet');$('nlist').scrollTop=0;if(!id)$('nname').focus()}
+// Ordre des titres d'une playlist : seul le titre déplacé change de place, à sa propre date.
+function drawOrder(){
+ const id=naming,l=(id&&lists().find(g=>g.key===id)?.list||[]).slice();$('nlist').hidden=$('nhint').hidden=l.length<2;
+ $('nlist').replaceChildren(...l.map(t=>{const li=document.createElement('li'),d=document.createElement('div');d.className='t';d.append(art(t),label_(t));li.append(d,grip(li,t,l,x=>placeSong(id,l,x)));return li}));
+}
+function placeSong(id,l,t){
+ const p=playlists[id],songs=p?.songs;if(!songs)return;const name=x=>groupOf(x).flatMap(y=>[y.key,keyOf(y)]).find(k=>songs[k]?.[2]),i=l.indexOf(t),k=name(t),n=Date.now(),at=j=>songs[name(l[j])]?.[0];if(!k)return;
+ const a=i>0?at(i-1):at(i+1)-2,b=i<l.length-1?at(i+1):at(i-1)+2,m=(a+b)/2;
+ if(m>a&&m<b)songs[k]=[m,n,1];else l.forEach((x,j)=>{songs[name(x)]=[n+j,n,1]});keepLists();
+}
 $('nform').onsubmit=async e=>{
  e.preventDefault();const n=$('nname').value.trim(),id=naming;$('nname').blur();await back();
  if(!id)return openPage('plist',newList(n));if(n&&playlists[id]&&n!==playlists[id].name){playlists[id].name=n;keepLists(playlists[id])}
@@ -517,7 +528,8 @@ const noteText=t=>'Note '+noteOf(t).toLocaleString('fr',{maximumFractionDigits:n
 // n = titre lancé hors tirage au sort complet (sans aléatoire, ou en arrière-plan avec seulement les fichiers) : ni +20 % ni −20 % (choix de Pauline).
 const DAILY=['j','f','s','p','n'];
 let votes=false; // le titre en cours a-t-il le droit de changer sa note ? Décidé au moment où il est lancé.
-const filesOnly=()=>!navigator.onLine||document.hidden&&get('yt-fond')==='non'; // hors connexion, ou en arrière-plan quand YouTube s'y coupe
+let deadNet=false;const netOk=()=>navigator.onLine&&!deadNet; // deadNet : le téléphone se croit connecté, mais plus rien ne passe
+const filesOnly=()=>!netOk()||document.hidden&&get('yt-fond')==='non'; // hors connexion, ou en arrière-plan quand YouTube s'y coupe
 const fairPlay=()=>on('shuf')&&!filesOnly();
 function vote(t,L,d,may=votes){if(may){mark_(L,t.key);score(t,d)}else mark_('n',t.key)}
 function mark_(L,k){const d=new Date(),M=plays[monthOf(d)]||={t:{},h:Array(24).fill(0),d:{}},D=(M[L]||={})[dayOf(d)]||={};D[k]=(D[k]||0)+1;dirty=true}
@@ -893,7 +905,7 @@ function savePos(){if(cur?.file&&a.currentTime>0)set('pos:'+cur.key,a.ended?0:a.
 let startAt=0;
 async function load(t,go,at=0){
  {const f=go&&offFile(t);if(f){if(at){set('pos:'+f.key,at);resume=true}const r=load(f,true,at);atKey=t.key;mark();return r}} // la place dans la liste reste celle du titre
- if(t.id&&go&&!navigator.onLine)return say('Pas de connexion internet : seuls tes fichiers peuvent être lus.');
+ if(t.id&&go&&!netOk())return say('Pas de connexion internet : seuls tes fichiers peuvent être lus.');
  asked=t.id&&go?Date.now():0;
  startAt=at;retry=false;leave=0;bgTry=t.id&&go&&document.hidden?Date.now():0;
  if(cur&&!won&&heardPart()>=.3)mark_('p',cur.key);
@@ -927,7 +939,7 @@ const on=id=>$(id).getAttribute('aria-pressed')==='true';
 let leave=0,leavePos=0,bgTry=0;
 const bgFound=v=>{leave=bgTry=0;if(get('yt-fond')!==v)set('yt-fond',v)};
 // Titre fusionné dont la version lue est YouTube : sans internet, son fichier joue à sa place (demande de Pauline). Son choix revient avec la connexion.
-const offFile=t=>t.id&&!navigator.onLine?(under.get(t.key)||[]).find(x=>x.file):undefined;
+const offFile=t=>t.id&&!netOk()?(under.get(t.key)||[]).find(x=>x.file):undefined;
 const bgPlays=t=>!t.id||!filesOnly()||!!offFile(t);
 document.addEventListener('visibilitychange',()=>{bgTry=0;leave=document.hidden&&cur?.id&&playing()?Date.now():0;leavePos=leave?time():0});
 function ytPaused(){if(document.hidden&&leave&&Date.now()-leave<12000)bgFound('non')} // coupé par YouTube juste après la sortie
@@ -951,15 +963,15 @@ function step(d){
  if(d>0&&upnext.length){playNext(0);return true}
  const o=order(),n=o.length,i=here(o);if(!n)return;
  let k=d<0&&leadKey(cur.key)!==leadKey(atKey)&&i>=0?i:i+d;if(on('rep')&&!on('shuf'))k=(k+n)%n;
- if(d<0&&!navigator.onLine)while(o[k]&&!bgPlays(o[k]))k--; // hors connexion : le fichier d'avant
+ if(d<0&&!netOk())while(o[k]&&!bgPlays(o[k]))k--; // hors connexion : le fichier d'avant
  if(o[k]){if(on('shuf'))mixAt=k;load(o[k],true);return true}
 }
 function ended(){
  const t=cur,k=atKey;if(t?.file)set('pos:'+t.key,0);
  if(sleepEnd){setSleep(0);say('Bonne nuit : la musique s’est arrêtée à la fin du titre.');return ui()}
  if(t&&get('rep')==='2'){load(t,true);atKey=k;votes=false;return} // « Répéter ce titre » : ce n'est pas un tirage au sort, la note ne bouge pas
- if(step(1)||get('suite')==='non'||$('from').textContent==='Titres likés')return;
- const l=all(),ok=l.filter(bgPlays),n=on('shuf')?pick(ok):ok[0];if(n){setQueue(l,'Titres likés');load(n,true)} // album ou artiste fini : la musique continue
+ if(step(1)||get('suite')==='non'||!t)return;
+ const l=all(),ok=l.filter(bgPlays),n=on('shuf')?pick(ok):ok[0];if(n&&l.length>1){setQueue(l,'Titres likés');load(n,true)} // album, artiste ou liste finis : la musique continue
 }
 // Précédent : après 3 secondes d'écoute, revient d'abord au début du titre, comme Spotify.
 const prev=()=>{if(cur&&time()>3&&length()&&!inAd()){seek(0);ui()}else step(-1)};
@@ -1075,9 +1087,24 @@ document.addEventListener('keydown',e=>{
  else if(e.key==='/'&&!layers.length){e.preventDefault();$('q').focus()}
 });
 // Hors connexion : les titres YouTube sont grisés, la musique continue avec les fichiers.
-const netState=()=>document.body.classList.toggle('off',!navigator.onLine);netState();
+const netState=()=>document.body.classList.toggle('off',!netOk());netState();
+// Un titre YouTube bloqué : s'il n'y a plus de réseau, son fichier prend la suite au même endroit, sinon le prochain titre lisible.
+let stuck=0,probing=false,probeAt=0;
+const probe=()=>fetch('sw.js',{method:'HEAD',cache:'no-store',signal:patience(6)}).then(()=>true,()=>false); // HEAD : jamais servi par la copie de l'appareil
+function setDead(v){if(deadNet===v)return;deadNet=v;netState();if(!v){syncSoon();auto()}}
+setInterval(async()=>{
+ if(probing)return;
+ if(deadNet&&Date.now()-probeAt>15000){probing=true;const y=await probe();probing=false;probeAt=Date.now();if(y)setDead(false);return}
+ const s=ytOk()?player.getPlayerState():-1,wait=!!cur?.id&&!playing()&&(s===3||s===-1&&asked>0);
+ if(!wait){stuck=0;return}stuck||=Date.now();const n=Date.now()-stuck;
+ if(n<(navigator.onLine?10000:2500))return;
+ const t=cur;if(navigator.onLine&&!deadNet){probing=true;const y=await probe();probing=false;probeAt=Date.now();stuck=0;if(y||cur!==t||playing())return;setDead(true)}
+ stuck=0;const p=time()||startAt;
+ if(offFile(t)){const k=atKey;load(t,true,p);atKey=k;return say('Plus de connexion : la musique continue avec ton fichier.')}
+ if(upnext.concat(queue).some(x=>x!==t&&bgPlays(x))&&step(1))say('Plus de connexion : la musique continue avec tes fichiers.');else{asked=0;say('Pas de connexion internet.')}
+},1000);
 addEventListener('offline',()=>{netState();if(yt.length)say(files.length?'Hors connexion : la musique continue avec tes fichiers.':'Pas de connexion internet.')});
-addEventListener('online',()=>{netState();syncSoon();auto()});
+addEventListener('online',()=>{deadNet=false;netState();syncSoon();auto()});
 swipe($('mini'));swipe($('stage'),true);
 // Un seul bouton Lecture : il défile avec la page puis reste collé en haut (style.css). Seul le bandeau derrière lui apparaît, en fondu suivant le doigt.
 const band=()=>{const top=parseFloat(getComputedStyle($('mix')).top),v=Math.max(0,Math.min(1,(scrollY-document.querySelector('main>.actions').offsetTop+top)/16+1)),s=$('stick');s.style.opacity=v;s.style.visibility=v?'visible':'hidden';s.querySelector('span').style.opacity=Math.max(0,v*3-2)};
@@ -2067,13 +2094,16 @@ $('share').onclick=()=>share(cur);
 // ---------- file d’attente ----------
 const spot=e=>[...$('qup').children].indexOf(e.closest('li')); // place actuelle, même après un déplacement
 // Poignée : on tire le titre pour changer l'ordre. Au clavier : flèches haut et bas.
-function grip(li,t){
- const b=btn('x grip','Déplacer '+t.name,'grip',null);let y=0;
- const move=d=>{const i=spot(li),k=i+d;if(i<0||k<0||k>=upnext.length)return false;const [x]=upnext.splice(i,1);upnext.splice(k,0,x);d>0?li.nextElementSibling.after(li):li.previousElementSibling.before(li);return true};
- b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);y=e.clientY;li.classList.add('drag')};
- b.onpointermove=e=>{if(!li.classList.contains('drag'))return;const h=li.offsetHeight;let d=e.clientY-y;while(d>h*.6&&move(1)){y+=h;d-=h}while(d<-h*.6&&move(-1)){y-=h;d+=h}li.style.transform='translateY('+d+'px)'};
- b.onpointerup=b.onpointercancel=()=>{li.classList.remove('drag');li.style.transform=''};
- b.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();e.stopPropagation();move(e.key==='ArrowDown'?1:-1);b.focus()}};
+function grip(li,t,list=upnext,done){
+ const b=btn('x grip','Déplacer '+t.name,'grip',null);let y=0,at=0,run=0;
+ // c'est la ligne voisine qui bouge dans la page : déplacer celle que le doigt tient la ferait lâcher
+ const move=d=>{const i=[...li.parentNode?.children||[]].indexOf(li),k=i+d;if(i<0||k<0||k>=list.length)return false;const [x]=list.splice(i,1);list.splice(k,0,x);d>0?li.before(li.nextElementSibling):li.after(li.previousElementSibling);return true};
+ // près du bord, la liste défile toute seule
+ const edge=()=>{const s=li.closest('.scr')||li.closest('[role=dialog]');if(!s||!li.classList.contains('drag'))return;const r=s.getBoundingClientRect(),v=at<r.top+60?-7:at>r.bottom-60?7:0;if(v){const was=s.scrollTop;s.scrollTop+=v;y-=s.scrollTop-was;b.onpointermove({clientY:at})}run=requestAnimationFrame(edge)};
+ b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);y=at=e.clientY;li.classList.add('drag');run=requestAnimationFrame(edge)};
+ b.onpointermove=e=>{if(!li.classList.contains('drag'))return;at=e.clientY;const h=li.offsetHeight;let d=e.clientY-y;while(d>h*.6&&move(1)){y+=h;d-=h}while(d<-h*.6&&move(-1)){y-=h;d+=h}li.style.transform='translateY('+d+'px)'};
+ b.onpointerup=b.onpointercancel=()=>{cancelAnimationFrame(run);if(!li.classList.contains('drag'))return;li.classList.remove('drag');li.style.transform='';done?.(t)};
+ b.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();e.stopPropagation();if(move(e.key==='ArrowDown'?1:-1))done?.(t);b.focus()}};
  return b;
 }
 function drawQueue(){
@@ -2083,7 +2113,7 @@ function drawQueue(){
  $('qhand').hidden=!upnext.length;
  $('qup').replaceChildren(...upnext.map((t,i)=>line(t,function(){playNext(spot(this))},function(){upnext.splice(spot(this),1);drawQueue()})));
  $('qlist').hidden=!next.length;$('qfrom').textContent='À suivre : '+$('from').textContent;
- $('qnext').replaceChildren(...some.map((t,i)=>line(t,()=>{if(on('shuf')&&(navigator.onLine||bgPlays(t)))mixAt+=i+1;load(t,true)})));
+ $('qnext').replaceChildren(...some.map((t,i)=>line(t,()=>{if(on('shuf')&&(netOk()||bgPlays(t)))mixAt+=i+1;load(t,true)})));
  const more=next.length-some.length;$('qmore').hidden=!more;$('qmore').textContent='et '+many(more,'autre titre').replace('autre titre','autre'+(more>1?'s':'')+' titre');
  mark();
 }
