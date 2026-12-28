@@ -200,7 +200,7 @@ function draw(){
  e.querySelector('p+p').textContent=q?'Vérifie l’orthographe, ou essaie un autre titre ou artiste.':'Choisis des fichiers, ou récupère tes J’aime dans les paramètres.';
  e.querySelector('.pill').hidden=!!q;
  $('old').hidden=!yt.some(t=>!t.link&&!t.dur&&!t.artist);
- $('count').textContent=rows.length.toLocaleString('fr')+' titre'+(rows.length>1?'s':'');
+ {const sec=rows.reduce((x,t)=>x+(t.dur||0),0);$('count').textContent=many(rows.length,'titre')+(sec?' • '+(rows.some(t=>!t.dur)?'plus de ':'')+spent(sec):'')} // durée totale ; « plus de » tant que certaines durées manquent
  $('list').replaceChildren(...rows.map(t=>row(t,rows,'Titres likés')));
  mark();drawPages();
 }
