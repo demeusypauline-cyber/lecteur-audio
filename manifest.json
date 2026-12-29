@@ -36,5 +36,40 @@
    "text": "texte",
    "url": "lien"
   }
- }
+ },
+ "shortcuts": [
+  {
+   "name": "Rechercher un titre",
+   "url": "./?faire=chercher",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  },
+  {
+   "name": "Classement",
+   "url": "./?faire=classement",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  },
+  {
+   "name": "Récap",
+   "url": "./?faire=recap",
+   "icons": [
+    {
+     "src": "icon-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ]
+  }
+ ]
 }

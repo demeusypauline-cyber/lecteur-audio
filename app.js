@@ -55,12 +55,12 @@ const byKey=()=>{const m=new Map();for(const t of yt)m.set(t.key,t);for(const t 
 const luOf=t=>Math.max(links[t.key]?.lu||0,links[t.orig&&!t.orig.hors?t.orig.key:t.key]?.lu||0);
 const chosen=g=>g.filter(t=>!t.no&&luOf(t)).sort((x,y)=>luOf(y)-luOf(x))[0];
 function regroup(){
- lead=new Map();under=new Map();const l=Object.entries(links).filter(([,x])=>x.to);if(!l.length)return;
+ lead=new Map();under=new Map();const l=Object.entries(links).filter(([,x])=>x.to).sort(([x],[y])=>x<y?-1:1);if(!l.length)return; // toujours le même ordre : chaque appareil choisit le même titre principal
  const by=byKey(),up=new Map(),id=k=>by.get(k)?.key||k,root=k=>{while(up.has(k))k=up.get(k);return k},sets=new Map();
  for(const [k,x] of l){const p=root(id(k)),q=root(id(x.to));if(p!==q)up.set(p,q)}
  for(const k of new Set(l.flatMap(([k,x])=>[id(k),id(x.to)]))){const t=by.get(k);if(!t)continue;const q=root(k);(sets.get(q)||sets.set(q,[]).get(q)).push(t)}
  for(const [q,g] of sets){
-  if(g.length<2)continue;const main=chosen(g)||g.find(t=>t.key===q&&t.file)||g.find(t=>t.file)||g.find(t=>t.key===q&&!t.no)||g.find(t=>!t.no)||g[0]; // un fichier d'abord : il joue écran éteint
+  if(g.length<2)continue;g.sort((x,y)=>x.key<y.key?-1:1);const main=chosen(g)||g.find(t=>t.key===q&&t.file)||g.find(t=>t.file)||g.find(t=>t.key===q&&!t.no)||g.find(t=>!t.no)||g[0]; // un fichier d'abord : il joue écran éteint
   under.set(main.key,g.filter(t=>t!==main));for(const t of g)if(t!==main)lead.set(t.key,main.key);
  }
 }
@@ -202,6 +202,21 @@ async function readTag(file){
   if(g.picture?.data?.length)tag.pic=new Blob([new Uint8Array(g.picture.data)],{type:g.picture.format?.includes('/')?g.picture.format:'image/jpeg'});
   return tag;
  }catch(e){return {}}
+}
+// Numéro de piste écrit dans le fichier (disque × 1000 + piste, 0 sans numéro) : lu à l'ouverture de l'album, puis retenu.
+const discs=json('pistes',{}),fileIn=t=>t.file?t:(under.get(t.key)||[]).find(x=>x.file);
+async function readDiscs(list){
+ const l=list.map(fileIn).filter(t=>t&&discs[tiny(t.key)]===undefined);if(!l.length)return false;
+ await (tagLib||=script('jsmediatags.min.js'));
+ for(const t of l){
+  const g=await new Promise(ok=>{setTimeout(ok,8000);try{jsmediatags.read(t.file,{onSuccess:x=>ok(x.tags),onError:()=>ok()})}catch(e){ok()}}),n=v=>parseInt(v?.data?.track??v?.data?.disk??v?.data??v,10)||0;
+  discs[tiny(t.key)]=n(g?.track)&&(n(g?.TPOS||g?.disk)||1)*1000+n(g?.track);
+ }
+ set('pistes',JSON.stringify(discs));return true;
+}
+function inOrder(list){ // comme sur le disque ; sans numéro : à la suite
+ const n=t=>{const f=fileIn(t);return f&&discs[tiny(f.key)]||1e9};
+ return list.filter(t=>n(t)<1e9).length<2?list:list.slice().sort((x,y)=>n(x)-n(y));
 }
 // Durée et étiquettes des fichiers du téléphone, lues un fichier après l'autre.
 let measuring=false;
@@ -406,6 +421,7 @@ function drawRank(){
 function drawPage(kind){
  const p=$(kind),g=groups(kind).find(g=>g.key===pageKey[kind])||{list:[],name:p.querySelector('h1').textContent,artist:''},say_=p.querySelector('.hint'),by=p.querySelector('.byart'),cards=p.querySelector('section');
  p.querySelector('h1').textContent=g.name;
+ if(kind==='album'){readDiscs(g.list).then(y=>{if(y&&layers.includes('album'))drawPages()}).catch(()=>{});g.list=inOrder(g.list)}
  if(g.list.length||kind==='plist')art(face(g)||{key:'',name:''},p.querySelector('.hart')).classList.add('hart');
  const long_=g.list.reduce((n,t)=>n+(t.dur||0),0);say_.textContent=({album:'Album • ',plist:'Playlist • '}[kind]||'')+many(g.list.length,'titre')+(long_?' • '+spent(long_):'');
  by.hidden=kind!=='album';by.textContent=g.artist;by.onclick=()=>openPage('artist',artistKey(g.list[0]));
@@ -1222,7 +1238,8 @@ async function unswap(t){
  const y=t.orig,old=t.file,g=t.was||{};if(!y)return;
  t.solo=[...new Set([...(t.solo||[]),y.id])];t.engraved=false;t.dirty=true;
  delete t.orig;delete t.le;delete t.thumb;delete t.was;t.tag={...g,...byHand(t)};t.at=Date.now();giveBack(t,y);
- if(!yt.some(x=>x.id===y.id)){yt.unshift(y);set('yt-tracks',JSON.stringify(yt))}
+ const twin=files.find(x=>x!==t&&x.orig&&!x.orig.hors&&x.orig.id===y.id); // un autre fichier tient déjà cette vidéo : elle ne revient pas en double
+ if(twin)moveTo(y,twin);else if(!yt.some(x=>x.id===y.id)){yt.unshift(y);set('yt-tracks',JSON.stringify(yt))}
  if(cur===t){$('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;atKey=y.key}
  draw();
  try{
@@ -1484,7 +1501,7 @@ $('hpair').hidden=true;
 $('pyes').onclick=answer(true);$('pnot').onclick=answer(false);
 function remove(t,fromElsewhere){
  if(t.drive&&!fromElsewhere){set('sync-suppr',JSON.stringify([...json('sync-suppr',[]),t.drive]));syncSoon()}
- if(t.orig&&!t.orig.hors){const y=t.orig;if(!yt.some(x=>x.id===y.id)){moveTo(t,y);forget(t);yt.unshift(y);set('yt-tracks',JSON.stringify(yt));say('Fichier retiré : le titre YouTube est revenu.')}}
+ if(t.orig&&!t.orig.hors){const y=t.orig,twin=files.find(x=>x!==t&&x.orig&&!x.orig.hors&&x.orig.id===y.id);if(twin){moveTo(t,twin);forget(t)}else if(!yt.some(x=>x.id===y.id)){moveTo(t,y);forget(t);yt.unshift(y);set('yt-tracks',JSON.stringify(yt));say('Fichier retiré : le titre YouTube est revenu.')}}
  if(db)try{store('readwrite').delete(t.key)}catch(e){}
  files=files.filter(x=>x!==t);unqueue(t);
  if(cur===t){a.pause();a.removeAttribute('src');a.load();cur=null;ui();if(layers.includes('np'))back()}
@@ -1927,11 +1944,14 @@ const from64=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
 let part=0; // taille des morceaux envoyés : 3 Mo, ou 256 Ko si les gros envois sont refusés
 async function sendFile(t){
  const size=part||PART;
- const {file,rev,drive:old}=t,{adresse}=await ask('ouvrir',{infos:infosOf(t),taille:file.size,mime:file.type});let id;
+ const {file,rev,drive:old}=t,was=t.dirty;t.dirty=false;let done_=false; // changé pendant l'envoi : repasse à « à renvoyer »
+ try{
+ const {adresse}=await ask('ouvrir',{infos:infosOf(t),taille:file.size,mime:file.type});let id;
  for(let k=0;k<file.size;k+=size)try{id=(await ask('envoyer',{adresse,debut:k,total:file.size,morceau:await to64(file.slice(k,k+size))})).id}catch(e){if(file.size>262144)part=262144;throw new Error(e.message+' [morceau de '+Math.ceil(Math.min(size,file.size-k)/1024)+' Ko]')}
  if(!id)throw new Error('fichier mal envoyé');
  if(!files.includes(t)){await ask('supprimer',{id});return}
- t.drive=id;t.dirty=t.rev!==rev;await saveFile(t);if(old&&old!==id)await ask('supprimer',{id:old}).catch(()=>{});
+ done_=true;t.drive=id;t.dirty||=t.rev!==rev;await saveFile(t);if(old&&old!==id)await ask('supprimer',{id:old}).catch(()=>{});
+ }finally{if(!done_)t.dirty||=was}
 }
 const bytesOf=async f=>{const bits=[];for(let k=0;k<f.taille;k+=PART)bits.push(from64((await ask('lire',{id:f.id,debut:k})).morceau));const file=new File(bits,f.infos.name,{type:f.mime});if(file.size!==f.taille)throw new Error('fichier mal reçu');return file};
 // Titre YouTube remplacé sur un autre appareil : même remplacement ici. Refusé pendant qu'il joue, on réessaie après.
@@ -1964,9 +1984,13 @@ async function syncFiles(){
   for(const t of files)if(t.drive&&!ids.has(t.drive)&&!live_.has(t.key)){const k=tiny(t.key),d=was[k]||Date.now();if(Date.now()-d>864e5){delete t.drive;await saveFile(t)}else lost[k]=d}
   set('drive-perdus',JSON.stringify(lost))}
  for(const f of remote)if(f.supprime&&!live_.has(f.infos.key)){const t=files.find(x=>x.drive===f.id);if(t){if(cur===t&&playing())later++;else remove(t,true)}}
+ let moved_=false,kept_=0;
  for(const [k,f] of live_){
   const t=files.find(x=>x.key===k);if(!t)continue;
   if(t.drive!==f.id){t.drive=f.id;if(t.orig&&!f.infos.orig)t.dirty=true;await saveFile(t)}
+  if(f.infos.orig&&t.orig&&!t.dirty&&f.infos.orig.id!==t.orig.id){ // réuni avec une autre vidéo sur un autre appareil : le dernier geste envoyé vaut partout
+   if(cur===t||cur?.id===f.infos.orig.id){later++;continue}
+   const solo=t.solo;await unswap(t);t.solo=solo;t.rev=0;t.dirty=false}
   if(f.infos.orig&&!t.orig&&!t.dirty){if(adopt(t,f.infos)){await saveFile(t);draw()}else later++}
   if(f.infos.alb&&!t.alb){t.alb=f.infos.alb;if(!albumOf(t)&&f.infos.tag?.album)t.tag={...t.tag,album:f.infos.tag.album};if(!t.orig&&f.infos.tag?.artist&&f.infos.tag.title)t.tag={...t.tag,artist:f.infos.tag.artist,title:f.infos.tag.title};await saveFile(t);draw()}
   if(f.infos.cherche&&!t.cherche){t.cherche=f.infos.cherche;await saveFile(t)}
@@ -1975,12 +1999,15 @@ async function syncFiles(){
    for(let k=0;k<9&&t.orig&&f.infos.orig?.id!==t.orig.id&&f.infos.solo.includes(t.orig.id);k++){await unswap(t);t.rev=0;t.dirty=false}
    if(String(t.solo||'')!==String(f.infos.solo)){t.solo=f.infos.solo;await saveFile(t);drawDoubts()}
   }
+  if(!t.dirty&&f.infos.at&&t.at!==f.infos.at){t.at=f.infos.at;moved_=true;if(kept_++<20)await saveFile(t)} // même date d'ajout, donc même ordre partout ; retenue petit à petit
+  if(t.orig&&!f.infos.orig&&!t.dirty)t.dirty=true; // fusion que le Drive ne connaît pas et que personne n'a défaite : on la renvoie
   const theirs=f.infos.rev||0,ours=t.rev||0; // contenu réécrit (étiquettes) : la version la plus récente remplace l'autre
   if(theirs!==ours&&onlyWifi()){later++;continue}
   if(ours>theirs){t.drive=f.id;await sendFile(t);continue}
   if(theirs>ours){const file=await bytesOf(f),g=await readTag(file);t.file=file;t.rev=theirs;t.engraved=f.infos.engraved;t.tag={...t.tag,...f.infos.tag,...(g.pic&&{pic:g.pic})};await saveFile(t);draw()}
-  if(t.dirty){await ask('infos',{id:t.drive,infos:infosOf(t)});t.dirty=false;await saveFile(t)}
+  if(t.dirty){t.dirty=false;try{await ask('infos',{id:t.drive,infos:infosOf(t)})}catch(e){t.dirty=true;throw e}await saveFile(t)}
  }
+ if(moved_)draw();
  const up=files.filter(t=>!t.drive&&!live_.has(t.key)),down=[...live_.values()].filter(f=>!files.some(t=>t.key===f.infos.key)),n=up.length+down.length;
  if(n&&onlyWifi())await tell();
  if(n&&onlyWifi())return many(n,'fichier')+' en attente du Wi-Fi';
@@ -2171,7 +2198,7 @@ let pastOn=false;
 function drawPast(){
  $('qnexts').hidden=pastOn;$('qpast').hidden=!pastOn;[...$('qtabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',!!i===pastOn));if(!pastOn)return;
  const by=byKey(),local=toLocal(),today=dayOf(new Date()),when=n=>{const d=new Date(n),h=d.toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'});return dayOf(d)===today?h:d.toLocaleDateString('fr',{weekday:'short',day:'numeric',month:'short'})+' à '+h};
- const l=[...recents,...Object.values(others).flatMap(x=>x.recents||[])].sort((x,y)=>y[1]-x[1]).map(([k,n])=>{const x=local(k);return [by.get(leadKey(by.get(x)?.key||x)),n]}).filter(([t],i,a_)=>t&&!t.no&&t!==a_[i-1]?.[0]).slice(0,60);
+ const l=[...recents.slice(0,60),...Object.values(others).flatMap(x=>x.recents||[])].sort((x,y)=>y[1]-x[1]||(x[0]<y[0]?-1:1)).map(([k,n])=>{const x=local(k);return [by.get(leadKey(by.get(x)?.key||x)),n]}).filter(([t],i,a_)=>t&&!t.no&&t!==a_[i-1]?.[0]).slice(0,60);
  $('qnone').hidden=l.length>0;
  $('qold').replaceChildren(...l.map(([t,n])=>{const li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,when(n)].filter(Boolean).join(' • ');b.className='t';b.append(art(t),x);b.onclick=()=>{setQueue(all(),'Titres likés');load(t,true)};li.append(b,btn('x','Ajouter '+parts(t).title+' à la file d’attente','queue',()=>enqueue(t)));li.dataset.key=t.key;return li}));
  mark();
@@ -2313,8 +2340,14 @@ $('linkf').onsubmit=async e=>{
 };
 // Titre partagé vers le lecteur depuis YouTube ou YouTube Music (bouton « Partager » d'Android).
 let shared='';
+// Raccourcis de l'icône de l'appli (appui long sur l'écran d'accueil du téléphone).
+async function shortcut(to){
+ if(location.search)history.replaceState(history.state,'',location.pathname);
+ while(layers.length)await back();
+ if(to==='chercher'){scrollTo(0,0);$('q').focus()}else if(to==='recap')$('trecap').click();else if(to==='classement'){$('tlib').click();$('crank').click()}
+}
 function takeShare(url){
- const p=new URL(url,location).searchParams,l=['lien','texte','titre'].map(k=>p.get(k)||'').join(' ');if(!l.trim()||url===shared)return;shared=url;
+ const p=new URL(url,location).searchParams,to=p.get('faire');if(to)return void shortcut(to);const l=['lien','texte','titre'].map(k=>p.get(k)||'').join(' ');if(!l.trim()||url===shared)return;shared=url;
  if(location.search)history.replaceState(history.state,'',location.pathname);
  const id=(l.match(/https?:\/\/\S+/g)||[]).map(videoId).find(Boolean);id?addLink(id):say('Ce partage ne contient pas de titre YouTube.');
 }
