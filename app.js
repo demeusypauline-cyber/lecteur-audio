@@ -400,7 +400,7 @@ let datedFrom='2026-12-29';
 function midNote(){
  const n=dayNo(dayOf(new Date())),m={};
  if(n-MONTHS3<dayNo(datedFrom))return noteOf;
- for(const [d,D] of turns())if(n-d>=0&&n-d<MONTHS3)for(const [k,[f,,s]] of Object.entries(D))m[k]=(m[k]??1)*1.2**f*.8**s;
+ for(const [d,D] of turns(MONTHS3))if(n-d>=0&&n-d<MONTHS3)for(const [k,[f,,s]] of Object.entries(D))m[k]=(m[k]??1)*1.2**f*.8**s;
  return t=>(under.get(t.key)||[]).reduce((x,u)=>x*(m[u.key]??1),100*(m[t.key]??1));
 }
 const NUM0=new Intl.NumberFormat('fr',{maximumFractionDigits:0}),NUM1=new Intl.NumberFormat('fr',{maximumFractionDigits:1}); // préparés une fois : bien plus rapide sur des milliers de titres
@@ -436,7 +436,8 @@ function drawPage(kind){
   const b=document.createElement('button'),n=label_(x.list[0]);n.children[0].textContent=x.name;n.children[1].textContent=many(x.list.length,'titre');
   b.append(art(face(x)),n);b.onclick=()=>openPage('album',x.key);return b}));
 }
-function drawPages(){if(layers.includes('lib'))drawLib();if(layers.includes('recap'))drawRecap();for(const k of PAGES)if(layers.includes(k))drawPage(k);mark()}
+function drawPages(){steady(drawPages_)}
+function drawPages_(){if(layers.includes('lib'))drawLib();if(layers.includes('recap'))drawRecap();for(const k of PAGES)if(layers.includes(k))drawPage(k);mark()}
 // Ferme les menus et l'écran du morceau, garde les pages ouvertes dessous : « Retour » y revient. La même sorte de page n'est ouverte qu'une fois.
 async function openPage(kind,key){
  while(layers.length&&(layers.includes(kind)||!TABS.concat(PAGES).includes(layers.at(-1))))await back();
@@ -464,10 +465,11 @@ function lists(){
  return Object.entries(playlists).filter(([,p])=>!p.gone).sort(([,x],[,y])=>lastOf(y)-lastOf(x)).map(([key,p])=>({key,kind:'plist',name:p.name,artist:'',list:[...new Set(inside(p).map(ok).filter(Boolean))]}));
 }
 // Playlists automatiques : elles se remplissent seules, et ne s'affichent que si elles ont des titres.
-function autos(){
+function autos(){return steady(autos_)}
+function autos_(){
  const l=newest(shown()),sec={},last={},today=dayNo(dayOf(new Date()));
  for(const M of Object.values(allPlays()))for(const [k,[,v]] of Object.entries(M.t))sec[k]=(sec[k]||0)+v;
- for(const [d,D] of turns())for(const k in D)if(D[k][1]>=30)last[k]=Math.max(last[k]||0,d);
+ for(const M of Object.values(allPlays()))for(const [d,D] of Object.entries(M.j||{})){const n=dayNo(d);for(const k in D)if(D[k]>=30&&!(last[k]>n))last[k]=n}
  return [
   ['auto:appareil','Sur cet appareil',l.filter(t=>t.file||(under.get(t.key)||[]).some(x=>x.file))],
   ['auto:jamais','Jamais écoutés',l.filter(t=>(sec[t.key]||0)<30)],
@@ -632,7 +634,11 @@ function addPlays(into,from,key){
  }
  return into;
 }
-function allPlays(){regroup();const o=Object.values(others);if(!o.length&&!lead.size)return plays;const local=toLocal(),key=k=>leadKey(local(k)),into=addPlays({},plays,leadKey);for(const x of o)addPlays(into,x.plays||{},key);return into}
+// Pendant un même affichage, les écoutes de tous les appareils ne sont additionnées qu'une fois.
+let steadyOn=0,steadyIs=null;
+function steady(f){steadyOn++;try{return f()}finally{if(!--steadyOn)steadyIs=null}}
+function allPlays(){if(steadyIs)return steadyIs;const r=sumPlays();if(steadyOn)steadyIs=r;return r}
+function sumPlays(){regroup();const o=Object.values(others);if(!o.length&&!lead.size)return plays;const local=toLocal(),key=k=>leadKey(local(k)),into=addPlays({},plays,leadKey);for(const x of o)addPlays(into,x.plays||{},key);return into}
 function streak(){
  const days=new Set(Object.values(allPlays()).flatMap(M=>Object.keys(M.d).filter(d=>M.d[d]>=30))),d=new Date();let n=0;
  if(!days.has(dayOf(d)))d.setDate(d.getDate()-1); // la journée n'est pas finie
@@ -663,9 +669,10 @@ function history_(sum,keep){
 const FADE=7,EVERY=1,POINTS=31,noon=n=>new Date(n*864e5).toISOString().slice(0,10),dayNo=d=>Math.floor(Date.parse(d+'T12:00Z')/864e5);
 // Écoutes entières de chaque jour. Avant la version 95 elles n'étaient pas notées : on les déduit du temps écouté (80 % de la durée = 1).
 // Les secondes ne servent qu'à départager.
-function turns(){
+function turns(back=1e9){ // back : nombre de jours utiles
+ const from=dayNo(dayOf(new Date()))-back;
  const dur=new Map(files.concat(yt).map(t=>[t.key,t.dur])),out=new Map();
- for(const M of Object.values(allPlays()))for(const d of new Set([...Object.keys(M.j||{}),...Object.keys(M.s||{})])){const D=M.j?.[d]||{};
+ for(const M of Object.values(allPlays()))for(const d of new Set([...Object.keys(M.j||{}),...Object.keys(M.s||{})])){if(dayNo(d)<from)continue;const D=M.j?.[d]||{};
   const x={};for(const [k,v] of Object.entries(D)){const n=dur.get(k)>20?dur.get(k):210,noted=['f','s','p','n'].some(L=>M[L]?.[d]?.[k]);x[k]=[noted?M.f?.[d]?.[k]||0:Math.floor(v/n+.2),v,0]}
   for(const [k,v] of Object.entries(M.s?.[d]||{}))(x[k]||=[0,0,0])[2]=v;
   out.set(dayNo(d),x)}
@@ -674,7 +681,7 @@ function turns(){
 let chart0=dayNo('2027-01-01'); // premier classement (choix de Pauline), calculé avec toutes les écoutes d'avant, même au-delà d'une semaine
 const nextChart=()=>{const n=dayNo(dayOf(new Date()));return noon(n<chart0?chart0:n-(n-chart0)%EVERY+EVERY)};
 function lately(){
- const days=turns();
+ const days=turns(80);
  const n=dayNo(dayOf(new Date())),out=[];if(!days.size)return out;const first=Math.min(...days.keys());
  for(let i=POINTS-1;i>=0;i--){
   const at=n-(n-chart0)%EVERY-i*EVERY,score={},sec={},rank={};if(at<=first||at<chart0||at>=n)continue;
@@ -689,13 +696,15 @@ function lately(){
 // Classement en direct : même calcul que le graphique, avec aujourd'hui, refait pendant l'écoute.
 function liveRank(){
  const score={},sec={},n=dayNo(dayOf(new Date()));
- for(const [d,D] of turns()){const age=n-d;if(age<0||age>=FADE)continue;for(const [k,[,v]] of Object.entries(D)){score[k]=(score[k]||0)+v;sec[k]=(sec[k]||0)+v}}
+ for(const [d,D] of turns(FADE)){const age=n-d;if(age<0||age>=FADE)continue;for(const [k,[,v]] of Object.entries(D)){score[k]=(score[k]||0)+v;sec[k]=(sec[k]||0)+v}}
  return Object.keys(score).filter(k=>sec[k]>=30).sort((x,y)=>score[y]-score[x]).map(k=>[k,score[k]]);
 }
 let liveSig='';
 const moment_=()=>{const by=new Set(files.concat(yt).map(t=>t.key));return liveRank().filter(([k])=>by.has(k))};
 let chartFive=null;
-function drawLive(){
+function drawLive(){steady(drawLive_)}
+function drawLive_(){
+ if(past){$('rlive').hidden=$('rchart').hidden=true;return}
  const by=new Map(files.concat(yt).map(t=>[t.key,t])),heard_=moment_(),full=heard_.length>0;
  const l=heard_.filter(([,v],i)=>i<10||spent(v)===spent(heard_[9][1])); // 10 titres, et tous les ex æquo de la dernière place
  const all_=l.map(([k])=>by.get(k)),five=heard_.slice(0,5).map(x=>x[0]).join();if(five!==chartFive)drawChart();
@@ -758,13 +767,19 @@ function moved_(hist,k,r){
 }
 // Tablette : listes en deux colonnes, la première moitié à gauche.
 function halves(){for(const id of ['rsongs','rartists','ralbums','rlives']){$(id).style.setProperty('--n',Math.max(1,Math.ceil($(id).children.length/2)))}}
-function drawRecap(){
+let past=''; // mois (2026-12) ou année (2026) passés, choisis avec les flèches ; vide : maintenant
+const periods=()=>{const n=span==='year'?4:7,l=new Set([monthOf(new Date()).slice(0,n)]);for(const [m,M] of Object.entries(allPlays()))if(Object.values(M.t).some(x=>x[1]>=30))l.add(m.slice(0,n));return [...l].sort()};
+const periodName=x=>x.length===4?x:(m=>m[0].toUpperCase()+m.slice(1))(new Date(x+'-15T12:00').toLocaleDateString('fr',{month:'long',year:'numeric'}));
+for(const [id,d] of [['rold',-1],['rnew',1]])$(id).onclick=()=>{const l=periods(),i=l.indexOf(past||l.at(-1))+d;if(!l[i])return;past=i===l.length-1?'':l[i];drawRecap();mark()};
+function drawRecap(){steady(drawRecap_)}
+function drawRecap_(){
  for(const b of $('recap').querySelectorAll('.chips button'))b.setAttribute('aria-pressed',b.dataset.span===span);
- const now=monthOf(new Date()),sum={},hours=Array(24).fill(0),inSpan=m=>!(span==='month'&&m!==now||span==='year'&&m.slice(0,4)!==now.slice(0,4));
+ const now=span==='all'?'':past||monthOf(new Date()).slice(0,span==='year'?4:7),sum={},hours=Array(24).fill(0),inSpan=m=>m.startsWith(now),days=new Set(),plist_=now?periods():[];
+ $('rwhen').hidden=plist_.length<2;$('rname').textContent=now&&periodName(now);$('rold').disabled=plist_[0]===now;$('rnew').disabled=!past;
  for(const [m,M] of Object.entries(allPlays())){
   if(!inSpan(m))continue;
   for(const [k,[n,sec]] of Object.entries(M.t)){const x=sum[k]||=[0,0];x[0]+=n;x[1]+=sec}
-  M.h.forEach((v,i)=>hours[i]+=v);
+  M.h.forEach((v,i)=>hours[i]+=v);for(const d in M.d)if(M.d[d]>=30)days.add(d);
  }
  const lib=new Map(files.concat(yt).map(t=>[t.key,t]));
  const songOf=k=>{const s=playNames[k]||['Titre retiré','','',''];return lib.get(k)||{key:k,id:s[3]||undefined,name:s[0],artist:s[1],album:s[2],thumb:s[3]?'x':'',gone:!s[3]}};
@@ -775,16 +790,19 @@ function drawRecap(){
   const li=document.createElement('li'),b=document.createElement('button'),a=art(t),x=label_(t);
   if(round)a.classList.add('round');x.children[0].textContent=name;x.children[1].textContent=under;
   b.className='t';b.append(a,x);b.disabled=!go;b.onclick=go;li.append(b);return li};
- $('rnone').hidden=songs.length>0;$('rfull').hidden=!songs.length;
+ const before=!songs.length&&plist_.length>1; // début de mois ou d'année : le moment et le graphique restent affichés
+ $('rnone').hidden=songs.length>0;$('rfull').hidden=!songs.length&&!before;$('rfull').classList.toggle('none_',!songs.length);
+ $('rnone').children[0].textContent=before?'Rien encore en '+periodName(now).toLowerCase():'Ton récap se prépare';$('rnone').children[1].textContent=before?'Il se remplit dès que tu écoutes un titre ici pendant 30 secondes. Touche la flèche pour revoir '+periodName(plist_.at(-2)).toLowerCase()+'.':'Il se remplit à partir de maintenant, dès que tu écoutes un titre ici pendant 30 secondes.';
+ liveSig='';chartFive=null;drawLive();
  if(songs.length){
   $('rmin').textContent=spent(total);
   const part=(f,to)=>hours.slice(f,to).reduce((x,y)=>x+y,0),mood=[['le matin',part(5,12)],['l’après-midi',part(12,18)],['le soir',part(18,23)],['la nuit',part(23,24)+part(0,5)]].sort((x,y)=>y[1]-x[1])[0][0];
   $('rmood').textContent='Surtout '+mood;
-  $('rt1').textContent=songs.length.toLocaleString('fr');$('rt2').textContent=artists.length.toLocaleString('fr');{const n=streak();$('rt3').textContent=n;$('rt3').nextElementSibling.textContent=n>1?'jours d’affilée':'jour d’affilée'}
+  $('rt1').textContent=songs.length.toLocaleString('fr');$('rt2').textContent=artists.length.toLocaleString('fr');{const n=past?days.size:streak();$('rt3').textContent=n;$('rt3').nextElementSibling.textContent=(n>1?'jours ':'jour ')+(past?'de musique':'d’affilée')}
   for(const [id,n,w] of [['rt1',songs.length,'titre'],['rt2',artists.length,'artiste']])$(id).nextElementSibling.textContent=w+(n>1?'s différents':'');
   const best=songs.filter(s=>!s.t.gone).slice(0,50).map(s=>s.t),name='Mes titres les plus écoutés';
   $('rplay').onclick=()=>{if(best.length)start(best,name)};
-  const hist=history_(sum,inSpan);liveSig='';chartFive=null;drawLive();
+  const hist=past?[]:history_(sum,inSpan);
   $('rsongs').replaceChildren(...songs.slice(0,10).map((s,i)=>{const li=item(s.t,parts(s.t).title,[parts(s.t).artist,spent(s.sec)].filter(Boolean).join(' • '),s.t.gone?null:()=>{setQueue(best,name);load(s.t,true)});li.dataset.key=s.t.key;if(!s.t.gone)li.track=s.t;const m=moved_(hist,s.t.key,i+1);if(m)li.append(m);return li}));
   $('rartists').replaceChildren(...artists.slice(0,10).map(g=>item(g.t,g.name,spent(g.sec),()=>openPage('artist',g.k),true)));
   $('ralb').hidden=!albums.length;
@@ -792,7 +810,7 @@ function drawRecap(){
  }
  halves();
 }
-for(const b of $('recap').querySelectorAll('.chips button'))b.onclick=()=>{span=b.dataset.span;set('span',span);drawRecap();mark()};
+for(const b of $('recap').querySelectorAll('.chips button'))b.onclick=()=>{span=b.dataset.span;past='';set('span',span);drawRecap();mark()};
 
 // ---------- lecteur YouTube officiel (la vidéo reste toujours visible) ----------
 let player=null,ready=null,token=null;

@@ -434,3 +434,4 @@ body.off li[data-key^="yt:"]:not(.hasfile) .t{opacity:.4}
 #fast.held i{background:var(--rose)}#fast.held i:before,#fast.held i:after{border-color:#000}#fastb{display:none}#fast.held #fastb:not([hidden]){display:block;position:absolute;right:60px;top:4px;padding:0 16px;height:48px;line-height:48px;border-radius:24px;background:var(--rose);color:#000;font-weight:700;font-size:18px;white-space:nowrap}
 @media(hover:hover) and (pointer:fine){#fast{display:none}}
 #fileq .chips button{display:block;width:auto;min-height:36px;font-size:14px}
+#rwhen{display:flex;align-items:center;justify-content:space-between;margin:-4px 0 12px}#rwhen strong{font-size:16px}#rwhen button:disabled{opacity:.25}#rnew svg{transform:rotate(180deg)}#rfull.none_>*:not(#rlive):not(#rchart){display:none}
