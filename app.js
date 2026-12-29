@@ -76,7 +76,8 @@ function all(){
 }
 // Recherche : tous les mots, dans n'importe quel ordre, dans le titre, l'artiste ou l'album. Sans accents ni apostrophes.
 const words=x=>plain(x).replace(/[’'‘`´.\-–—_]+/g,' ').replace(/\s+/g,' ').trim();
-const matcher=q=>{const l=words(q).split(' ').filter(Boolean),tight=l.join('');return x=>{const h=' '+words(x);return l.every(w=>h.includes(w))||tight.length>2&&h.replace(/ /g,'').includes(tight)}};
+const easyMemo=new Map(),easy=x=>{let h=easyMemo.get(x);if(h===undefined){if(easyMemo.size>2e4)easyMemo.clear();easyMemo.set(x,h=' '+words(x))}return h}; // gardé d'une lettre tapée à l'autre
+const matcher=q=>{const l=words(q).split(' ').filter(Boolean),tight=l.join('');return x=>{const h=easy(x);return l.every(w=>h.includes(w))||tight.length>2&&h.replace(/ /g,'').includes(tight)}};
 const hay=t=>{const p=parts(t);return p.hay??=p.title+' '+p.artist+' '+albumOf(t)};
 const found=()=>{const q=$('q').value.trim();if(!q)return all();const is=matcher(q);return all().filter(t=>is(hay(t)))};
 // upnext : titres ajoutés à la main, lus en premier. atKey : où l'on en est dans la liste lancée.
@@ -244,8 +245,8 @@ function drawGroups(q){
  box.firstElementChild.replaceChildren(...l.map(g=>{const b=document.createElement('button'),a=cover(g),n=label_({key:'',name:g.name});
   n.children[0].textContent=g.name;n.children[1].textContent=g.kind==='album'?'Album • '+g.artist:g.kind==='plist'?'Playlist':'Artiste';b.append(a,n);b.onclick=()=>openPage(g.kind,g.key);return b}));
 }
-function draw(){
- know=null;
+function draw(typing){
+ if(typing!==true)know=null; // en tapant une recherche, la liste ne change pas
  const rows=found(),q=$('q').value.trim(),e=$('empty');
  e.hidden=rows.length>0;
  e.querySelector('.big').textContent=q?'Aucun résultat pour « '+q+' »':'Ajoute tes premiers titres';
@@ -785,7 +786,8 @@ async function recapImage(r){
  await Promise.all([400,600,800,900].map(w=>document.fonts.load(w+' 40px Figtree')));
  const W=1080,H=1920,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d'),font=(w,n)=>x.font=w+' '+n+'px Figtree, sans-serif';
  const text=(s,at,y,max)=>{let v=s;while(v&&x.measureText(v+(v===s?'':'…')).width>max)v=v.slice(0,-1);x.fillText(v===s?s:v.trimEnd()+'…',at,y)},box=(l,t,w,h,k)=>{x.beginPath();x.roundRect(l,t,w,h,k)};
- const pics=await Promise.all(r.songs.map(async({t})=>{try{const own=t.tag?.pic&&(!t.orig||t.engraved)?await square(t.tag.pic).catch(()=>null):null,p=own||(t.id||t.orig?.id?await coverOf(t.id||t.orig.id):t.tag?.pic&&await square(t.tag.pic));return p&&await createImageBitmap(p.blob)}catch(e){return null}}));
+ const slow=new Promise(ok=>setTimeout(ok,netOk()?12000:2000,null)); // réseau lent : l'image se fait sans la photo qui manque
+ const pics=await Promise.all(r.songs.map(({t})=>Promise.race([slow,(async()=>{try{const own=t.tag?.pic&&(!t.orig||t.engraved)?await square(t.tag.pic).catch(()=>null):null,p=own||(t.id||t.orig?.id?await coverOf(t.id||t.orig.id):t.tag?.pic&&await square(t.tag.pic));return p&&await createImageBitmap(p.blob)}catch(e){return null}})()])));
  let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#8a3a5b');g.addColorStop(.45,'#2a1520');g.addColorStop(1,'#121212');x.fillStyle=g;x.fillRect(0,0,W,H);
  x.fillStyle='#ee8fb0';font(800,44);x.fillText('Mon récap musique',80,170);x.fillStyle='#fff';font(900,96);text(r.when,80,275,W-160);
  g=x.createLinearGradient(80,340,1000,640);g.addColorStop(0,'#ee8fb0');g.addColorStop(1,'#c4668a');x.fillStyle=g;box(80,340,920,300,36);x.fill();
@@ -1226,6 +1228,8 @@ if('mediaSession'in navigator)for(const [k,f] of Object.entries({play:()=>{if(!p
 
 // ---------- fichiers du téléphone ----------
 const store=m=>db.transaction('t',m).objectStore('t');
+// Chrome ferme parfois cette mémoire après une longue veille : elle se rouvre seule, sinon plus rien ne s'enregistrerait.
+function stay(base,name,put){base.onclose=()=>{const again=()=>{const r=indexedDB.open(name,1);r.onsuccess=()=>{put(r.result);stay(r.result,name,put)};r.onerror=()=>setTimeout(again,5000)};again()}}
 $('files').onchange=e=>{
  for(const f of e.target.files){
   const t={key:f.name+'|'+f.size,name:f.name.replace(/\.[^.]+$/,''),file:f,at:Date.now()};
@@ -1586,7 +1590,7 @@ const restore=()=>{
 try{
  const r=indexedDB.open('lecteur',1);
  r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'key'});r.onerror=()=>say('Chrome n’arrive pas à ouvrir la mémoire de tes fichiers. Ferme le lecteur puis rouvre-le.');
- r.onsuccess=()=>{db=r.result;const q=store('readonly').getAll();q.onsuccess=()=>{
+ r.onsuccess=()=>{db=r.result;stay(db,'lecteur',x=>{db=x});const q=store('readonly').getAll();q.onsuccess=()=>{
   files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));unmore();forgetOld();draw();restore();measure();syncAll();scan();setTimeout(engraveAll,5000)}};
 }catch(e){say('Ce navigateur ne garde pas les fichiers.')}
 
@@ -1729,7 +1733,7 @@ const OTHER=/\.(mp4|webm|mka|mkv|wma|aiff?|ape|m4b|amr|3gp)$/i; // peut-être de
 const watchStore=m=>watchDb.transaction('d',m).objectStore('d');
 const keepWatch=w=>new Promise((ok,ko)=>{const q=watchStore('readwrite').put(w).transaction;q.oncomplete=ok;q.onabort=()=>ko(q.error)});
 {const r=indexedDB.open('dossiers',1);r.onupgradeneeded=()=>r.result.createObjectStore('d',{keyPath:'id'});
- r.onsuccess=()=>{watchDb=r.result;watchStore('readonly').getAll().onsuccess=e=>{watch=e.target.result;drawWatch();scan()}}}
+ r.onsuccess=()=>{watchDb=r.result;stay(watchDb,'dossiers',x=>{watchDb=x});watchStore('readonly').getAll().onsuccess=e=>{watch=e.target.result;drawWatch();scan()}}}
 const savedOf=key=>new Promise((ok,ko)=>{const q=store('readonly').get(key);q.onsuccess=()=>ok(q.result);q.onerror=()=>ko(q.error)});
 async function* sounds(dir,path=''){
  const subs=[];
@@ -2293,7 +2297,8 @@ async function share(t){
 }
 
 // ---------- recherche, tri, réglages, menu d’un titre ----------
-$('q').oninput=draw;
+$('q').oninput=()=>draw(true);
+$('q').addEventListener('focus',()=>setTimeout(()=>{for(const k of ['artist','album'])for(const g of groups(k))easy(g.name)},250)); // prêt pendant que le clavier s'ouvre
 // Un seul menu « Trier par » pour la liste et la bibliothèque.
 let sorting='likes';
 const showSort=()=>{const lib=sorting==='lib',now=lib?libSort:sortBy;for(const b of $('sortsheet').querySelectorAll('button')){b.hidden=b.dataset.sort===(lib?'artist':'count');b.setAttribute('aria-checked',b.dataset.sort===now)}
