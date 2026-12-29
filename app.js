@@ -50,7 +50,7 @@ const live=()=>yt.filter(t=>!t.no);
 // links : {clé du titre : {to: clé du titre principal ('' = séparé), at: date}}. Rien n'est déplacé : chaque titre garde ses écoutes
 // et sa note, on les additionne seulement à l'affichage. Séparer rend donc toujours à chacun les siennes.
 let links=json('liens',{}),lead=new Map(),under=new Map();
-const byKey=()=>{const m=new Map();for(const t of yt)m.set(t.key,t);for(const t of files){m.set(t.key,t);if(t.orig)m.set(t.orig.key,t)}return m};
+const byKey=()=>{const m=new Map();for(const t of yt)m.set(t.key,t);for(const t of files){m.set(t.key,t);if(t.orig){const o=m.get(t.orig.key);if(!o?.file||t.key<o.key)m.set(t.orig.key,t)}}return m}; // deux fichiers pour la même vidéo : le même partout, quel que soit l'ordre de réception
 // Version à lire choisie par Pauline dans un groupe (« lu » : date du choix, le dernier l'emporte).
 const luOf=t=>Math.max(links[t.key]?.lu||0,links[t.orig&&!t.orig.hors?t.orig.key:t.key]?.lu||0);
 const chosen=g=>g.filter(t=>!t.no&&luOf(t)).sort((x,y)=>luOf(y)-luOf(x))[0];
@@ -1343,7 +1343,8 @@ async function joinAll(list,quiet){
 async function pickPlayed(t,y){
  const l=groupOf(t),at=Date.now();let main=t;
  if(y){
-  const since=t.le||firstDay,added=t.at;await unswap(t);t.at=added;main=yt.find(x=>x.id===y.id);tie([...l,main],main);
+  const since=t.le||firstDay,added=t.at;await unswap(t);t.at=added;main=yt.find(x=>x.id===y.id);if(!main){keepLinks();return t} // la synchronisation vient de changer ce groupe
+  tie([...l,main],main);
   links[t.key].since=since;await saveFile(t);
  }else if(t.file&&!t.orig){ // retour au fichier : il reprend les infos et la photo du titre YouTube, sans repartir pour 60 jours
   const z=l.find(x=>x.id&&t.solo?.includes(x.id));
@@ -2004,7 +2005,10 @@ async function sendFile(t){
  const {file,rev,drive:old}=t,was=t.dirty;t.dirty=false;let done_=false; // changé pendant l'envoi : repasse à « à renvoyer »
  try{
  const {adresse}=await ask('ouvrir',{infos:infosOf(t),taille:file.size,mime:file.type});let id;
- for(let k=0;k<file.size;k+=size)try{id=(await ask('envoyer',{adresse,debut:k,total:file.size,morceau:await to64(file.slice(k,k+size))})).id}catch(e){if(file.size>262144)part=262144;throw new Error(e.message+' [morceau de '+Math.ceil(Math.min(size,file.size-k)/1024)+' Ko]')}
+ for(let k=0;k<file.size;k+=size)try{id=(await ask('envoyer',{adresse,debut:k,total:file.size,morceau:await to64(file.slice(k,k+size))})).id}catch(e){
+  // la réponse s'est perdue, mais le fichier est peut-être bien arrivé : on regarde avant de le renvoyer
+  if(k+size>=file.size)id=(await ask('fichiers',{}).catch(()=>({fichiers:[]}))).fichiers.find(f=>!f.supprime&&f.id!==old&&f.infos.key===t.key&&(f.infos.rev||0)===(rev||0))?.id;
+  if(id)break;if(file.size>262144)part=262144;throw new Error(e.message+' [morceau de '+Math.ceil(Math.min(size,file.size-k)/1024)+' Ko]')}
  if(!id)throw new Error('fichier mal envoyé');
  if(!files.includes(t)){await ask('supprimer',{id});return}
  done_=true;t.drive=id;t.dirty||=t.rev!==rev;await saveFile(t);if(old&&old!==id)await ask('supprimer',{id:old}).catch(()=>{});
@@ -2014,7 +2018,7 @@ const bytesOf=async f=>{const bits=[];for(let k=0;k<f.taille;k+=PART)bits.push(f
 // Titre YouTube remplacé sur un autre appareil : même remplacement ici. Refusé pendant qu'il joue, on réessaie après.
 function adopt(t,infos){
  const y=yt.find(x=>x.id===infos.orig.id);if(y&&cur===y)return false;
- t.was=infos.was;t.tag={...infos.tag,...(t.tag?.pic&&{pic:t.tag.pic})};t.thumb=infos.thumb;t.at=infos.at;t.orig=infos.orig;t.le=infos.le;
+ t.was=infos.was&&{...infos.was,...byHand(t)};t.tag={...infos.tag,...byHand(t),...(t.tag?.pic&&{pic:t.tag.pic})};t.thumb=infos.thumb;t.at=infos.at;t.orig=infos.orig;t.le=infos.le;
  if(!infos.orig.hors){remember(y||infos.orig,t);moveTo(y||infos.orig,t)}else if(y)moveTo(y,t);if(y){yt=yt.filter(x=>x!==y);set('yt-tracks',JSON.stringify(yt))}
  return true;
 }
@@ -2033,7 +2037,12 @@ const onlyWifi=()=>get('sync-mobile')==='non'&&navigator.connection?.type==='cel
 $('mobile').checked=get('sync-mobile')!=='non';$('mobile').onchange=e=>{set('sync-mobile',e.target.checked?'oui':'non');if(e.target.checked)syncSoon()};
 async function syncFiles(){
  for(let l;(l=json('sync-suppr',[])).length;){try{await ask('supprimer',{id:l[0]})}catch(e){if(!/404/.test(e.message))throw e}set('sync-suppr',JSON.stringify(json('sync-suppr',[]).filter(x=>x!==l[0])))}
- const listed=(await ask('fichiers',{})).fichiers,remote=listed.filter(f=>f.infos.key),live_=new Map(remote.filter(f=>!f.supprime).map(f=>[f.infos.key,f]));let later=0;const state=()=>waiting()+'|'+owned();let told=state();
+ const listed=(await ask('fichiers',{})).fichiers,remote=listed.filter(f=>f.infos.key),live_=new Map();
+ // Même morceau deux fois dans le Drive (envoyé par les deux appareils en même temps) : tous gardent la même copie, l'autre part à la corbeille du Drive.
+ const newer=(x,y)=>(x.infos.rev||0)-(y.infos.rev||0)||(x.infos.edit?.at||0)-(y.infos.edit?.at||0)||(x.infos.le||0)-(y.infos.le||0)||(x.id<y.id?1:-1),twice=[];
+ for(const f of remote)if(!f.supprime){const k=f.infos.key,o=live_.get(k),win=!o||newer(f,o)>0;if(o)twice.push(win?o:f);if(win)live_.set(k,f)}
+ for(const f of twice)if(f.taille===live_.get(f.infos.key).taille)await ask('supprimer',{id:f.id}).catch(()=>{});
+ let later=0;const state=()=>waiting()+'|'+owned();let told=state();
  const tell=async()=>{if(state()!==told){await syncStats();told=state()}};
  driveKeys=new Set([...live_.keys()].map(tiny));keepDrive();drawCounts();
  // Copie qui n'existe plus du tout dans le Drive (dossier supprimé…) : si elle manque encore un jour après, elle est renvoyée.
@@ -2052,6 +2061,7 @@ async function syncFiles(){
   if(f.infos.alb&&!t.alb){t.alb=f.infos.alb;if(!albumOf(t)&&f.infos.tag?.album)t.tag={...t.tag,album:f.infos.tag.album};if(!t.orig&&f.infos.tag?.artist&&f.infos.tag.title)t.tag={...t.tag,artist:f.infos.tag.artist,title:f.infos.tag.title};await saveFile(t);draw()}
   if(f.infos.cherche&&!t.cherche){t.cherche=f.infos.cherche;await saveFile(t)}
   if((f.infos.edit?.at||0)>(t.edit?.at||0)){t.edit=f.infos.edit;t.tag={...t.tag,...byHand(t)};if(t.was)Object.assign(t.was,byHand(t));await saveFile(t);draw()} // infos corrigées sur un autre appareil
+  if((t.edit?.at||0)>(f.infos.edit?.at||0))t.dirty=true; // correction effacée du Drive par l'envoi simultané d'un autre appareil : on la remet
   if(!t.dirty&&f.infos.solo){ // « Non » ou annulation faits sur un autre appareil
    for(let k=0;k<9&&t.orig&&f.infos.orig?.id!==t.orig.id&&f.infos.solo.includes(t.orig.id);k++){await unswap(t);t.rev=0;t.dirty=false}
    if(String(t.solo||'')!==String(f.infos.solo)){t.solo=f.infos.solo;await saveFile(t);drawDoubts()}
@@ -2061,7 +2071,7 @@ async function syncFiles(){
   const theirs=f.infos.rev||0,ours=t.rev||0; // contenu réécrit (étiquettes) : la version la plus récente remplace l'autre
   if(theirs!==ours&&onlyWifi()){later++;continue}
   if(ours>theirs){t.drive=f.id;await sendFile(t);continue}
-  if(theirs>ours){const file=await bytesOf(f),g=await readTag(file);t.file=file;t.rev=theirs;t.engraved=f.infos.engraved;t.tag={...t.tag,...f.infos.tag,...(g.pic&&{pic:g.pic})};await saveFile(t);draw()}
+  if(theirs>ours){const file=await bytesOf(f),g=await readTag(file);t.file=file;t.rev=theirs;t.engraved=f.infos.engraved;t.tag={...t.tag,...f.infos.tag,...byHand(t),...(g.pic&&{pic:g.pic})};await saveFile(t);draw()}
   if(t.dirty){t.dirty=false;try{await ask('infos',{id:t.drive,infos:infosOf(t)})}catch(e){t.dirty=true;throw e}await saveFile(t)}
  }
  if(moved_)draw();
