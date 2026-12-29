@@ -782,6 +782,18 @@ function moved_(hist,k,r){
  if(!n){e.textContent='=';e.setAttribute('aria-label','même place');return e}
  e.classList.toggle('up',n>0);e.innerHTML='<svg aria-hidden="true"><use href="#i-'+(n>0?'up':'fall')+'"/></svg>';e.append(Math.abs(n));e.setAttribute('aria-label',(n>0?'monte de ':'descend de ')+Math.abs(n));return e;
 }
+// Deux pages côte à côte : on glisse de l'une à l'autre. La hauteur suit la page visible.
+for(const id of ['duo1','duo2']){
+ const box=$(id),dots=document.createElement('div'),pages=[...box.children];dots.className='dots';dots.id='dots'+id.at(-1);box.before(dots);
+ for(const p of pages){const b=document.createElement('button');b.setAttribute('aria-label',p.querySelector('h2').textContent);b.onclick=()=>box.scrollTo({left:p.offsetLeft-box.offsetLeft,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});dots.append(b)}
+ const fit=()=>{
+  const l=pages.filter(p=>!p.hidden),w=box.clientWidth;if(box.hidden!==!l.length)box.hidden=!l.length;dots.hidden=l.length<2;if(!l.length||!w)return;
+  const at=Math.min(l.length-1,Math.max(0,box.scrollLeft/w)),i=Math.floor(at),h=l[i].offsetHeight,h2=(l[i+1]||l[i]).offsetHeight;
+  box.style.height=h+(h2-h)*(at-i)+'px';[...dots.children].forEach((b,k)=>b.setAttribute('aria-pressed',pages[k]===l[Math.round(at)]));
+ };
+ box.addEventListener('scroll',fit,{passive:true});const o=new ResizeObserver(fit);for(const p of pages)o.observe(p);
+ new MutationObserver(fit).observe(box,{subtree:true,attributes:true,attributeFilter:['hidden']});
+}
 // Tablette : listes en deux colonnes, la première moitié à gauche.
 function halves(){for(const id of ['rsongs','rartists','ralbums','rlives']){$(id).style.setProperty('--n',Math.max(1,Math.ceil($(id).children.length/2)))}}
 // ---------- récap en image (format des stories), à partager ou à enregistrer ----------
@@ -1987,16 +1999,20 @@ const device=get('appareil')||(()=>{const id=[...crypto.getRandomValues(new Uint
 const deviceName=Math.min(screen.width,screen.height)>=600?'Tablette':'Téléphone';
 const status=t=>{$('syncstat').textContent=t;set('sync-etat',t)};
 const old_=e=>/demande inconnue/.test(e.message);
+let syncErr='',todo=null; // todo : ce qui reste à envoyer et à recevoir pendant une synchronisation
+const unread=new Map(); // fichiers que l'appareil n'arrive plus à lire
 let syncBusy=false,syncAt=0,syncTimer=0,sentStats='',again_=false;
 function syncSoon(){clearTimeout(syncTimer);syncTimer=setTimeout(syncAll,3000)}
 async function syncAll(){
  if(!script_()||!navigator.onLine||!db)return;
  if(syncBusy){again_=true;return}
  syncBusy=true;syncAt=Date.now();
- try{await syncStats();const wait=await syncFiles();
+ syncErr='';let bad=null;
+ try{try{await syncStats()}catch(e){if(e.wrong||old_(e))throw e;bad=e} // des écoutes qui ne passent pas ne bloquent plus l'envoi des fichiers
+  const wait=await syncFiles();if(bad)throw bad;
   drawWatch();status('Synchronisé à '+new Date().toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'})+(wait?' • '+wait:''));
- }catch(e){drawWatch();if(e.wrong)$('gsf').hidden=false;status(old_(e)?'Synchronisation : le script Google est à mettre à jour.':'Synchronisation interrompue : '+e.message)}
- syncBusy=false;if(again_){again_=false;syncSoon()}
+ }catch(e){syncErr=old_(e)?'le script Google est à mettre à jour':e.message;drawWatch();if(e.wrong)$('gsf').hidden=false;status(old_(e)?'Synchronisation : le script Google est à mettre à jour.':'Synchronisation interrompue : '+e.message)}
+ syncBusy=false;todo=null;if(!$('settings').hidden)drawCounts();if(again_){again_=false;syncSoon()}
 }
 // Où sont les fichiers : dans le Drive, ou encore sur un seul appareil. Chaque appareil partage la liste (raccourcie) de ce qui lui reste à envoyer.
 const tiny=k=>{let h=0;for(let i=0;i<k.length;i++)h=Math.imul(h,31)+k.charCodeAt(i)|0;return (h>>>0).toString(36)};
@@ -2023,7 +2039,26 @@ function drawCounts(){
  const both=[...n.values()].filter(x=>x>1).length;
  if(both){head('Sur plusieurs appareils');line('Pas encore dans le Drive',both)}
  if(l.length<2){const p=document.createElement('p');p.className='hint';p.textContent='Ton autre appareil apparaîtra ici après sa prochaine synchronisation avec cette version.';out.push(p)}
- box.replaceChildren(...out);
+ box.replaceChildren(...why_(l),...out);
+}
+// Pourquoi des titres attendent encore, en clair.
+function why_(l){
+ const mine=files.filter(t=>!t.drive).length,out=[],say_=x=>{const p=document.createElement('p');p.className='why';p.textContent=x;out.push(p)};
+ const D=driveKeys,miss=D?[...D].filter(k=>!l.find(d=>d.me).all.has(k)).length:0,here=deviceName==='Tablette'?'cette tablette':'ce téléphone';
+ if(mine||miss){
+  const what=[mine&&many(mine,'titre')+' à envoyer depuis '+here,miss&&many(miss,'titre')+' à recevoir'].filter(Boolean).join(', ')+'. ';
+  if(!navigator.onLine)say_(what+'Pas d’internet : ça reprendra tout seul.');
+  else if(onlyWifi())say_(what+'En attente du Wi-Fi : active « Synchroniser aussi en 4G / 5G » pour ne plus attendre.');
+  else if(todo){const gone=(Date.now()-todo.at)/1000,left=todo.n-todo.done,min=todo.done>4?Math.ceil(gone/todo.done*left/60):0;
+   say_(what+'C’est en cours'+(min?' : encore environ '+(min<60?many(min,'minute'):Math.floor(min/60)+' h '+two(min%60)):'')+'. Laisse le lecteur affiché à l’écran : Android met l’envoi en pause quand il est fermé.')}
+  else if(syncBusy)say_(what+'Vérification du Drive…');
+  else if(syncErr)say_(what+'Arrêté : '+syncErr+'. Nouvel essai tout seul dans 3 minutes au plus, si le lecteur reste affiché.');
+  else if(mine>unread.size||miss)say_(what+'Ça reprend tout seul dans 3 minutes au plus, si le lecteur reste affiché.');
+ }
+ const lost=files.filter(t=>!t.drive&&unread.has(t.key));
+ if(lost.length)say_('Impossible à envoyer, '+here+' n’arrive plus à lire '+(lost.length>1?'ces fichiers':'ce fichier')+' : '+lost.slice(0,5).map(t=>parts(t).title).join(', ')+(lost.length>5?'…':'')+'. Ajoute-'+(lost.length>1?'les':'le')+' à nouveau.');
+ for(const d of l)if(!d.me&&D&&d.only.length)say_(many(d.only.length,'titre')+(d.only.length>1?' attendent':' attend')+' sur l’autre appareil ('+d.nom.toLowerCase()+') : ouvre le lecteur dessus et laisse-le affiché.');
+ return out;
 }
 async function syncStats(){
  saveplays();const key=toShared(),noms={},m={},round=(k,v)=>typeof v==='number'?Math.round(v):v;
@@ -2058,7 +2093,8 @@ const from64=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
 let part=0; // taille des morceaux envoyés : 3 Mo, ou 256 Ko si les gros envois sont refusés
 async function sendFile(t){
  const size=part||PART;
- const {file,rev,drive:old}=t,was=t.dirty;t.dirty=false;let done_=false; // changé pendant l'envoi : repasse à « à renvoyer »
+ const {file,rev,drive:old}=t,was=t.dirty;try{await file.slice(0,1024).arrayBuffer()}catch(e){throw Object.assign(new Error('fichier illisible sur cet appareil'),{unread:true})}
+ t.dirty=false;let done_=false; // changé pendant l'envoi : repasse à « à renvoyer »
  try{
  const {adresse}=await ask('ouvrir',{infos:infosOf(t),taille:file.size,mime:file.type});let id;
  for(let k=0;k<file.size;k+=size)try{id=(await ask('envoyer',{adresse,debut:k,total:file.size,morceau:await to64(file.slice(k,k+size))})).id}catch(e){
@@ -2090,6 +2126,7 @@ async function getFile(f){
 }
 // Pauline autorise toutes les connexions ; l'interrupteur « Aussi en 4G / 5G » permet de revenir au Wi-Fi seul.
 const onlyWifi=()=>get('sync-mobile')==='non'&&navigator.connection?.type==='cellular';
+$('syncnow').onclick=()=>{if(!navigator.onLine)return say('Pas d’internet.');say(syncBusy?'La synchronisation est déjà en cours.':'Synchronisation lancée.');syncAll();drawCounts()};
 $('mobile').checked=get('sync-mobile')!=='non';$('mobile').onchange=e=>{set('sync-mobile',e.target.checked?'oui':'non');if(e.target.checked)syncSoon()};
 async function syncFiles(){
  for(let l;(l=json('sync-suppr',[])).length;){try{await ask('supprimer',{id:l[0]})}catch(e){if(!/404/.test(e.message))throw e}set('sync-suppr',JSON.stringify(json('sync-suppr',[]).filter(x=>x!==l[0])))}
@@ -2099,14 +2136,14 @@ async function syncFiles(){
  for(const f of remote)if(!f.supprime){const k=f.infos.key,o=live_.get(k),win=!o||newer(f,o)>0;if(o)twice.push(win?o:f);if(win)live_.set(k,f)}
  for(const f of twice)if(f.taille===live_.get(f.infos.key).taille)await ask('supprimer',{id:f.id}).catch(()=>{});
  let later=0;const state=()=>waiting()+'|'+owned();let told=state();
- const tell=async()=>{if(state()!==told){await syncStats();told=state()}};
+ let telling=Promise.resolve();const tell=()=>telling=telling.catch(()=>{}).then(async()=>{if(state()!==told){await syncStats();told=state()}}); // un à la fois
  driveKeys=new Set([...live_.keys()].map(tiny));keepDrive();drawCounts();
  // Copie qui n'existe plus du tout dans le Drive (dossier supprimé…) : si elle manque encore un jour après, elle est renvoyée.
  {const ids=new Set(listed.map(f=>f.id)),was=json('drive-perdus',{}),lost={};
   for(const t of files)if(t.drive&&!ids.has(t.drive)&&!live_.has(t.key)){const k=tiny(t.key),d=was[k]||Date.now();if(Date.now()-d>864e5){delete t.drive;await saveFile(t)}else lost[k]=d}
   set('drive-perdus',JSON.stringify(lost))}
  for(const f of remote)if(f.supprime&&!live_.has(f.infos.key)){const t=files.find(x=>x.drive===f.id);if(t){if(cur===t&&playing())later++;else remove(t,true)}}
- let moved_=false,kept_=0;
+ let moved_=false,kept_=0;const late=[]; // mises à jour de fichiers déjà dans le Drive : après les nouveaux, et sans pouvoir les bloquer
  for(const [k,f] of live_){
   const t=files.find(x=>x.key===k);if(!t)continue;
   if(t.drive!==f.id){t.drive=f.id;if(t.orig&&!f.infos.orig)t.dirty=true;await saveFile(t)}
@@ -2126,48 +2163,59 @@ async function syncFiles(){
   if(t.orig&&!f.infos.orig&&!t.dirty)t.dirty=true; // fusion que le Drive ne connaît pas et que personne n'a défaite : on la renvoie
   const theirs=f.infos.rev||0,ours=t.rev||0; // contenu réécrit (étiquettes) : la version la plus récente remplace l'autre
   if(theirs!==ours&&onlyWifi()){later++;continue}
-  if(ours>theirs){t.drive=f.id;await sendFile(t);continue}
-  if(theirs>ours){const file=await bytesOf(f),g=await readTag(file);t.file=file;t.rev=theirs;t.engraved=f.infos.engraved;t.tag={...t.tag,...f.infos.tag,...byHand(t),...(g.pic&&{pic:g.pic})};await saveFile(t);draw()}
-  if(t.dirty){t.dirty=false;try{await ask('infos',{id:t.drive,infos:infosOf(t)})}catch(e){t.dirty=true;throw e}await saveFile(t)}
+  const infos_=async()=>{if(!t.dirty||!files.includes(t)||!t.drive)return;t.dirty=false;try{await ask('infos',{id:t.drive,infos:infosOf(t)})}catch(e){t.dirty=true;throw e}await saveFile(t)};
+  if(ours>theirs){t.drive=f.id;late.push(()=>files.includes(t)&&sendFile(t));continue}
+  if(theirs>ours){late.push(async()=>{if(!files.includes(t)||(t.rev||0)!==ours)return;const file=await bytesOf(f),g=await readTag(file);t.file=file;t.rev=theirs;t.engraved=f.infos.engraved;t.tag={...t.tag,...f.infos.tag,...byHand(t),...(g.pic&&{pic:g.pic})};await saveFile(t);drawSoon();await infos_()});continue}
+  if(t.dirty)late.unshift(infos_);
  }
  if(moved_)draw();
- const up=files.filter(t=>!t.drive&&!live_.has(t.key)),down=[...live_.values()].filter(f=>!files.some(t=>t.key===f.infos.key)),n=up.length+down.length;
- if(n&&onlyWifi())await tell();
- if(n&&onlyWifi())return many(n,'fichier')+' en attente du Wi-Fi';
- let i=0;
+ const up=files.filter(t=>!t.drive&&!live_.has(t.key)),down=[...live_.values()].filter(f=>!files.some(t=>t.key===f.infos.key)),n=up.length+down.length;up.sort((x,y)=>unread.has(x.key)-unread.has(y.key));
+ const wifi=n>0&&onlyWifi();if(wifi){await tell();up.length=down.length=0} // les corrections de texte, minuscules, passent quand même
+ let i=0,halt=null,slow=false;todo={n:up.length+down.length+late.length,done:0,at:Date.now()};
  // un fichier qui échoue est repris une fois, puis laissé pour plus tard sans bloquer les suivants ; trois échecs de suite : le réseau ou Google refuse, on arrête
  let miss=0;
  const one=async(text,f)=>{
   i++;
   for(const wait of [0,5000]){
-   if(wait)await new Promise(r=>setTimeout(r,wait));status(text+' du fichier '+i+' sur '+n+'…');
-   try{if(await f()===false)later++;miss=0;return}catch(e){if(wait){if(++miss>2||old_(e)||/pas assez de place/.test(e.message))throw e;later++}}
+   if(wait)await new Promise(r=>setTimeout(r,wait));status(text+' '+Math.min(i,todo.n)+' sur '+todo.n+'…');
+   try{if(await f()===false)later++;miss=0;todo.done++;return}catch(e){if(e.unread){todo.done++;return void later++}slow=true;if(wait){todo.done++;if(++miss>2||old_(e)||/pas assez de place/.test(e.message))halt||=e;later++}}
+   if(halt)return;
   }
  };
+ // trois à la fois, et un seul à la fois dès que Google ou le réseau peine ; on attend toujours la fin des envois commencés
+ const each=async(l,text,f)=>{const q=[...l];await Promise.all([0,1,2].map(async k=>{while(q.length&&!halt&&(!k||!slow)){const x=q.shift();await one(text,()=>f(x))}}));if(halt)throw halt};
  let sent=0;
  try{
- for(const t of up){await one('Envoi',()=>sendFile(t));if(t.drive){driveKeys.add(tiny(t.key));keepDrive();if(++sent%20===0)await tell().catch(()=>{})}if(!$('settings').hidden)drawWatch()} // le nombre en attente baisse à chaque envoi
- for(const f of down){await one('Réception',()=>getFile(f));if(++sent%20===0)await tell().catch(()=>{});if(!$('settings').hidden)drawCounts()}
+ await each(up,'Envoi',async t=>{
+  try{await sendFile(t);unread.delete(t.key)}catch(e){if(e.unread)unread.set(t.key,1);throw e}
+  if(t.drive){driveKeys.add(tiny(t.key));keepDrive();if(++sent%20===0)await tell().catch(()=>{})}if(!$('settings').hidden)drawWatch()}); // le nombre en attente baisse à chaque envoi
+ await each(down,'Réception',async f=>{const r=await getFile(f);if(++sent%20===0)await tell().catch(()=>{});if(!$('settings').hidden)drawCounts();return r});
+ await each(late,'Mise à jour',f=>f());
  if(down.length){draw();measure()}
  }finally{await tell().catch(()=>{})} // même interrompu, les autres appareils voient le nouveau compte
- return later?many(later,'fichier')+' à la prochaine fois':'';
+ return wifi?many(n,'fichier')+' en attente du Wi-Fi':later?many(later,'fichier')+' à la prochaine fois':'';
 }
 // --- lecture en cours : reprise sur un autre appareil
 let sig_='',sentAt=0,offer=null,offerAt=0,refusedOffer=get('sync-refus')||'',lastPlay=+get('joue-at')||0,oldScript=false;
+// d : secondes depuis la dernière vraie lecture. Un appareil en pause qui donne de ses nouvelles n'est pas plus récent pour autant.
+// « cede » : la lecture est partie sur un autre appareil, celui-ci n'a plus rien à proposer tant qu'il ne rejoue pas.
+let cededAt=0;
 function nowState(){
- const key=toShared();return {k:key(cur.key),t:parts(cur).title,a:parts(cur).artist,p:inAd()?posAt:time()||startAt,on:playing(),f:$('from').textContent,shuf:on('shuf'),v:+$('rate').value||1,h:[heard,content,counted,won,votes],u:upnext.slice(0,20).map(t=>key(t.key)),q:coming().slice(0,40).map(t=>key(t.key))};
+ const key=toShared();return {k:key(cur.key),t:parts(cur).title,a:parts(cur).artist,p:inAd()?posAt:time()||startAt,on:playing(),d:playing()?0:get('cede')?1e9:Math.max(0,Math.round((Date.now()-lastPlay)/1000)),f:$('from').textContent,shuf:on('shuf'),v:+$('rate').value||1,h:[heard,content,counted,won,votes],u:upnext.slice(0,20).map(t=>key(t.key)),q:coming().slice(0,40).map(t=>key(t.key))};
 }
 async function tellNow(extra){
  if(!script_()||oldScript)return;sentAt=Date.now();
  try{
   const r=await ask('lecture',{appareil:device,nom:deviceName,...(cur&&lastPlay&&{etat:nowState()}),...extra});
   if(r.arret&&cur&&playing()){cur.id?player.pauseVideo():a.pause();say('La lecture continue sur : '+r.arret)}
-  offer=r.autres.filter(x=>x.etat&&x.age<43200&&Date.now()-x.age*1000>lastPlay).sort((x,y)=>y.etat.on-x.etat.on||x.age-y.age)[0]||null;offerAt=Date.now();drawOffer();
+  if(r.arret){cededAt=Date.now();set('cede','1')}
+  offer=r.autres.filter(x=>x.etat&&x.age<43200&&Date.now()-(x.age+(x.etat.d||0))*1000>lastPlay).sort((x,y)=>y.etat.on-x.etat.on||x.age+(x.etat.d||0)-y.age-(y.etat.d||0))[0]||null;offerAt=Date.now();drawOffer();
  }catch(e){oldScript=old_(e)}
 }
 const offerPos=()=>offer.etat.p+(offer.etat.on?Math.min(offer.age+(Date.now()-offerAt)/1000,60)*offer.etat.v:0);
 function drawOffer(){
- const show_=!!offer&&!(cur&&playing())&&refusedOffer!==offer.id+offer.etat.k+Math.round(offer.etat.on?0:offer.etat.p);$('handoff').hidden=!show_;if(!show_)return;
+ const same=!!offer&&!offer.etat.on&&!!cur&&leadKey(toLocal()(offer.etat.k))===leadKey(cur.key)&&offerPos()<=(time()||startAt)+5; // déjà ici, au même endroit ou plus loin
+ const show_=!!offer&&!same&&!(cur&&playing())&&refusedOffer!==offer.id+offer.etat.k+Math.round(offer.etat.on?0:offer.etat.p);$('handoff').hidden=!show_;if(!show_)return;
  $('hfrom').textContent=(offer.etat.on?'En lecture sur : ':'Écouté sur : ')+offer.nom;$('htitle').textContent=offer.etat.t+' • '+fmt(offerPos());
 }
 $('hgo').onclick=()=>{
@@ -2182,7 +2230,7 @@ $('hgo').onclick=()=>{
 $('hno').onclick=()=>{refusedOffer=offer.id+offer.etat.k+Math.round(offer.etat.on?0:offer.etat.p);set('sync-refus',refusedOffer);drawOffer()};
 setInterval(()=>{
  if(!script_())return;const isOn=!!cur&&playing(),now=Date.now(),sig=cur?cur.key+isOn:'';
- if(isOn){lastPlay=now;if(now-(+get('joue-at')||0)>5000)set('joue-at',now)}
+ if(isOn){lastPlay=now;if(now-cededAt>4000&&get('cede'))localStorage.removeItem('cede');if(now-(+get('joue-at')||0)>5000)set('joue-at',now)}
  if(!navigator.onLine)return;
  if(lastPlay&&sig!==sig_&&(isOn||sig_.endsWith('true'))||now-sentAt>(isOn?15000:20000)&&!document.hidden||isOn&&now-sentAt>15000)tellNow();
  sig_=sig;drawOffer();
@@ -2212,7 +2260,7 @@ document.addEventListener('visibilitychange',auto);
  },{passive:true});
  document.addEventListener('touchcancel',()=>{if(y!==null&&far)say('');y=null},{passive:true});
 }
-const showLinked=()=>{const y=!!script_();$('oldkey').hidden=y;$('gsoff').hidden=!y;$('gsf').hidden=y;$('gsok').hidden=!y;$('gson').hidden=y||!json('gs-avant',null)};
+const showLinked=()=>{const y=!!script_();$('oldkey').hidden=y;$('gsoff').hidden=$('syncnow').hidden=!y;$('gsf').hidden=y;$('gsok').hidden=!y;$('gson').hidden=y||!json('gs-avant',null)};
 // Deuxième copie de la connexion, dans une autre mémoire du navigateur : si la première disparaît sans que Pauline ait déconnecté, elle est remise.
 const spare=(mode,f)=>new Promise(ok=>{try{const r=indexedDB.open('connexion',1);r.onupgradeneeded=()=>r.result.createObjectStore('c');r.onerror=()=>ok();r.onsuccess=()=>{const d=r.result,q=f(d.transaction('c',mode).objectStore('c'));q.onsuccess=()=>{ok(q.result);d.close()};q.onerror=()=>{ok();d.close()}}}catch(e){ok()}});
 const keepScript=()=>{if(script_()){const x=[get('gs-url'),get('gs-code')];set('gs-avant',JSON.stringify(x));return spare('readwrite',o=>o.put(x,'script'))}};

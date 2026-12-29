@@ -211,7 +211,12 @@ h1{font-size:48px;margin-top:56px}#count{font-size:15px}
 }
 /* à l'horizontale : pochette à gauche, commandes à droite */
 /* récap : évolution du top 5 */
-#cbox{position:relative;touch-action:pan-y;user-select:none;-webkit-user-select:none}#cbox svg{display:block;overflow:visible}
+/* Récap : deux pages côte à côte. Vers la droite sur un titre, c'est toujours la file d'attente. */
+.duo{display:flex;align-items:flex-start;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;margin:0 -16px}.duo::-webkit-scrollbar{display:none}.duo[hidden]{display:none}
+.duo>section{flex:0 0 100%;min-width:0;box-sizing:border-box;padding:0 16px;scroll-snap-align:start;scroll-snap-stop:always}.duo>section[hidden]{display:none}
+.duo .rows li{touch-action:pan-y pan-right pinch-zoom}.duo>section:last-child .rows li{touch-action:pan-x pan-y pinch-zoom}
+.dots{display:flex;justify-content:center;margin:16px 0 -8px}.dots[hidden]{display:none}.dots button{width:24px;height:24px;display:grid;place-items:center}.dots button::before{content:'';width:6px;height:6px;border-radius:3px;background:var(--soft);opacity:.5;transition:width .2s}.dots button[aria-pressed=true]::before{width:18px;background:var(--rose);opacity:1}
+#cbox{position:relative;touch-action:pan-y pan-left;user-select:none;-webkit-user-select:none}#cbox svg{display:block;overflow:visible}
 #cbox text{fill:var(--soft);font-size:11px}#cbox .grid{stroke:#ffffff14}#cbox .cross{stroke:#ffffff66}
 #cbox path{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}#cbox circle{stroke:var(--bg);stroke-width:2}
 #cbox .dim{opacity:.18}#cbox button{position:absolute;right:0;height:36px;display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;line-height:1.25;text-align:left}#cbox button .art{width:36px;height:36px;flex:none;border-radius:4px;box-shadow:0 0 0 2px var(--ink)}#cbox button span:last-child{min-width:0;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
@@ -404,7 +409,7 @@ body.ad #seek,body.ad #bar{opacity:.4}
 
 #by{display:block;max-width:100%;min-height:36px;text-align:left}#by:empty{display:none}#by:active{color:#fff}
 
-#counts{margin:12px 0}#counts p{display:flex;justify-content:space-between;gap:16px;margin:0;padding:6px 0;font-size:15px}#counts h3{margin:12px 0 0;font-size:15px}#counts h3~p:not(.hint){color:var(--soft);font-size:14px}#counts b{color:var(--rose)}#counts[hidden]{display:none}
+#counts{margin:12px 0}#counts p{display:flex;justify-content:space-between;gap:16px;margin:0;padding:6px 0;font-size:15px}#counts h3{margin:12px 0 0;font-size:15px}#counts h3~p:not(.hint){color:var(--soft);font-size:14px}#counts b{color:var(--rose)}#counts[hidden]{display:none}#counts p.why{display:block;margin:0 0 8px;padding:12px;border-radius:8px;background:var(--card);font-size:14px;line-height:1.4}
 
 #flist .lu .n,#fusesheet .hint b{color:var(--rose)}
 
@@ -434,7 +439,7 @@ body.off li[data-key^="yt:"]:not(.hasfile) .t{opacity:.4}
 #fast.held i{background:var(--rose)}#fast.held i:before,#fast.held i:after{border-color:#000}#fastb{display:none}#fast.held #fastb:not([hidden]){display:block;position:absolute;right:60px;top:4px;padding:0 16px;height:48px;line-height:48px;border-radius:24px;background:var(--rose);color:#000;font-weight:700;font-size:18px;white-space:nowrap}
 @media(hover:hover) and (pointer:fine){#fast{display:none}}
 #fileq .chips button{display:block;width:auto;min-height:36px;font-size:14px}
-#rwhen{display:flex;align-items:center;justify-content:space-between;margin:-4px 0 12px}#rwhen strong{font-size:16px}#rwhen button:disabled{opacity:.25}#rnew svg{transform:rotate(180deg)}#rfull.none_>*:not(#rlive):not(#rchart){display:none}
+#rwhen{display:flex;align-items:center;justify-content:space-between;margin:-4px 0 12px}#rwhen strong{font-size:16px}#rwhen button:disabled{opacity:.25}#rnew svg{transform:rotate(180deg)}#rfull.none_>*:not(#dots2):not(#duo2){display:none}
 #gart.round,.hart.round{border-radius:50%}.art.four{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;overflow:hidden}.art.four img{position:static;width:100%;height:100%;min-height:0;object-fit:cover}
 #rshare{width:100%;margin-top:8px;gap:10px;background:#ffffff1a;color:#fff;font-size:15px}#rshare svg{width:20px;height:20px}#rimg{display:block;margin:0 auto 12px;max-height:56dvh;max-width:100%;border-radius:12px}#rimg[hidden]{display:none}
 #afav h2{margin:16px 0 4px}
