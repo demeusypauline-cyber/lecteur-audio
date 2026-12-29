@@ -21,10 +21,11 @@ addEventListener('unhandledrejection',e=>{if(e.reason?.message&&e.reason.name!==
 const layers=[],TABS=['lib','recap'],PAGES=['artist','album','plist'];let closed=null;
 const menuOpen=()=>['sheet','gsheet','rsheet','sortsheet','fileq','pairsheet','fusesheet','joinsheet','editsheet','sleepsheet','addsheet','namesheet','fillsheet','artsheet','dirsheet'].includes(layers.at(-1)); // la vidéo passe alors en haut, au-dessus du menu
 function show(id){
- if(layers.includes(id))return;layers.push(id);$(id).hidden=false;history.pushState(layers.length,'');lock();ui();
+ if(layers.includes(id))return;if(id==='np')$(id).from=document.activeElement;layers.push(id);$(id).hidden=false;history.pushState(layers.length,'');lock();ui();
  const box=$(id).querySelector('[role=dialog]');if(box){box.from=document.activeElement;box.tabIndex=-1;box.scrollTop=0;box.focus({preventScroll:true})} // clavier et lecteur d'écran : on entre dans le menu
 }
 function lock(){
+ {const over=layers.findLast(x=>x==='np'||x==='settings'||TABS.includes(x)||PAGES.includes(x))==='np';for(const e of [document.querySelector('main'),$('mini'),$('nav'),...[...TABS,...PAGES,'settings'].map($)])e.inert=over} // cachés derrière l'écran du morceau : le clavier n'y passe pas
  document.body.classList.toggle('lock',layers.length>0);document.body.classList.toggle('over',menuOpen()||layers.includes('np'));document.body.classList.toggle('menu',menuOpen());
  const tab=TABS.includes(layers[0])?layers[0]:'';
  for(const [id,k] of [['tlikes',''],['tlib','lib'],['trecap','recap']])tab===k?$(id).setAttribute('aria-current','page'):$(id).removeAttribute('aria-current');
@@ -34,8 +35,8 @@ let closing=null;
 const back=()=>closing||=layers.length?new Promise(ok=>{const end=()=>{closing=closed=null;ok()};closed=end;history.back();setTimeout(()=>{if(closed===end)end()},1500)}):Promise.resolve().then(()=>{closing=null});
 addEventListener('popstate',e=>{
  const depth=+e.state||0;if(depth>layers.length)return history.go(layers.length-depth); // écran d'avant un rechargement, ou bouton « Avancer » : rien à montrer
- while(layers.length>depth){const id=layers.pop(),from=$(id).querySelector('[role=dialog]')?.from;$(id).hidden=true;if(from?.isConnected)from.focus({preventScroll:true})}
- lock();ui();closed?.();
+ let back_;while(layers.length>depth){const id=layers.pop(),from=$(id).from||$(id).querySelector('[role=dialog]')?.from;$(id).hidden=true;back_=from}
+ lock();if(back_?.isConnected)back_.focus({preventScroll:true});ui();closed?.();
 });
 if(+history.state)history.go(-history.state); // page rechargée avec un écran ouvert
 
