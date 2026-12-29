@@ -717,7 +717,7 @@ function liveRank(){
 }
 let liveSig='';
 const moment_=()=>{const by=new Set(files.concat(yt).map(t=>t.key));return liveRank().filter(([k])=>by.has(k))};
-let chartFive=null;
+let chartFive=null,chartW=0; // largeur pour laquelle le graphique est dessiné
 function drawLive(){steady(drawLive_)}
 function drawLive_(){
  if(past){$('rlive').hidden=$('rchart').hidden=true;return}
@@ -732,7 +732,7 @@ function drawLive_(){
 }
 setInterval(()=>{if(!document.hidden&&layers.at(-1)==='recap')drawLive()},5000);
 function drawChart(){
- const lib=new Map(files.concat(yt).map(t=>[t.key,t])),now5=moment_().slice(0,5).map(x=>x[0]),hist=now5.length?lately():[],end=hist.at(-1),top5=now5.map(k=>lib.get(k)),box=$('cbox');$('rchart').hidden=false;$('cread').replaceChildren();box.replaceChildren();chartFive=now5.join();
+ const lib=new Map(files.concat(yt).map(t=>[t.key,t])),now5=moment_().slice(0,5).map(x=>x[0]),hist=now5.length?lately():[],end=hist.at(-1),top5=now5.map(k=>lib.get(k)),box=$('cbox');$('rchart').hidden=$('duo2').hidden=false;$('cread').replaceChildren();box.replaceChildren();chartFive=now5.join();
  const day=(d,o={day:'numeric',month:'short'})=>frDay(new Date(d+'T12:00'),o),soon=day(nextChart(),{weekday:'long',day:'numeric',month:'long'});
  if(dayNo(dayOf(new Date()))<chart0){$('chint').textContent='Commence le '+soon+'.';return} // rien n'est dessiné avant (choix de Pauline)
  if(!top5.length){$('chint').textContent='Aucune écoute cette semaine.';return}
@@ -772,7 +772,7 @@ function drawChart(){
    v.textContent=r?'n° '+r:'—';s.textContent=name+(r?' • '+spent(h.score[k])+(h.all?' depuis le début':' en 7 jours'):' • pas écouté');p.append(i,v,s);return p}));
  };
  const at=e=>{const px=e.clientX-box.getBoundingClientRect().left;if(px<=x1+12)read(hist.reduce((b,_,n)=>Math.abs(x(n)-px)<Math.abs(x(b)-px)?n:b,0))};
- svg.onpointerdown=at;svg.onpointermove=at;svg.style.cssText='width:'+W+'px;height:'+H+'px';box.prepend(svg);light();
+ chartW=W;svg.onpointerdown=at;svg.onpointermove=at;svg.style.cssText='width:'+W+'px;height:'+H+'px';box.prepend(svg);light();
 }
 // Place gagnée ou perdue depuis 7 jours (ou depuis le premier jour enregistré).
 function moved_(hist,k,r){
@@ -792,6 +792,7 @@ for(const id of ['duo1','duo2']){
   box.style.height=h+(h2-h)*(at-i)+'px';[...dots.children].forEach((b,k)=>b.setAttribute('aria-pressed',pages[k]===l[Math.round(at)]));
  };
  box.addEventListener('scroll',fit,{passive:true});const o=new ResizeObserver(fit);for(const p of pages)o.observe(p);
+ if(id==='duo2')new ResizeObserver(()=>{const W=$('cbox').clientWidth;if(W&&W!==chartW&&$('cbox').firstChild)drawChart()}).observe($('cbox')); // dessiné sans place, ou écran tourné
  new MutationObserver(fit).observe(box,{subtree:true,attributes:true,attributeFilter:['hidden']});
 }
 // Tablette : listes en deux colonnes, la première moitié à gauche.
@@ -898,9 +899,11 @@ function oldTags(b){
   if(v>2&&flags&64)i=v===4?(x[0]&127)<<21|(x[1]&127)<<14|(x[2]&127)<<7|x[3]&127:rd(x,0)+4;
   if(v>=2&&v<=4){
    if(v===4)top=4;const h=v===2?6:10,is=k=>k>=x.length||!x[k]||(v===2?/^[A-Z0-9]{3}$/:/^[A-Z0-9]{4}$/).test(latin(x,k,v===2?3:4));
+   // Certains logiciels écrivent les tailles de la 2.4 comme en 2.3 : on garde la lecture qui va jusqu'au bout sans se perdre.
+   const sizes=k=>[(x[k+4]&127)<<21|(x[k+5]&127)<<14|(x[k+6]&127)<<7|x[k+7]&127,rd(x,k+4)],whole=w=>{let k=i;while(k+h<x.length&&x[k]){if(!/^[A-Z0-9]{4}$/.test(latin(x,k,4)))return false;k+=h+sizes(k)[w]}return k<=x.length&&x.subarray(k).every(c=>!c)},plain=v===4&&!whole(0)&&whole(1);
    while(i+h<x.length&&x[i]&&is(i)){
     let id=latin(x,i,v===2?3:4),n=v===2?rd(x,i+3,3):rd(x,i+4);
-    if(v===4){const m=(x[i+4]&127)<<21|(x[i+5]&127)<<14|(x[i+6]&127)<<7|x[i+7]&127;if(!((x[i+4]|x[i+5]|x[i+6]|x[i+7])&128)&&(is(i+h+m)||!is(i+h+n)))n=m} // certains logiciels écrivent la taille comme en 2.3
+    if(v===4&&!plain){const m=sizes(i)[0];if(!((x[i+4]|x[i+5]|x[i+6]|x[i+7])&128)&&(is(i+h+m)||!is(i+h+n)))n=m} // certains logiciels écrivent la taille comme en 2.3
     if(n<1||i+h+n>x.length)break;
     let set=v===2?[0,0]:[x[i+8],x[i+9]],body=x.slice(i+h,i+h+n);i+=h+n;
     if(v===2){if(!(id=OLD3[id]))continue}
@@ -2134,7 +2137,7 @@ async function syncFiles(){
  // Même morceau deux fois dans le Drive (envoyé par les deux appareils en même temps) : tous gardent la même copie, l'autre part à la corbeille du Drive.
  const newer=(x,y)=>(x.infos.rev||0)-(y.infos.rev||0)||(x.infos.edit?.at||0)-(y.infos.edit?.at||0)||(x.infos.le||0)-(y.infos.le||0)||(x.id<y.id?1:-1),twice=[];
  for(const f of remote)if(!f.supprime){const k=f.infos.key,o=live_.get(k),win=!o||newer(f,o)>0;if(o)twice.push(win?o:f);if(win)live_.set(k,f)}
- for(const f of twice)if(f.taille===live_.get(f.infos.key).taille)await ask('supprimer',{id:f.id}).catch(()=>{});
+ for(const f of twice)if(f.taille===live_.get(f.infos.key).taille||(f.infos.rev||0)<(live_.get(f.infos.key).infos.rev||0))await ask('supprimer',{id:f.id}).catch(()=>{});
  let later=0;const state=()=>waiting()+'|'+owned();let told=state();
  let telling=Promise.resolve();const tell=()=>telling=telling.catch(()=>{}).then(async()=>{if(state()!==told){await syncStats();told=state()}}); // un à la fois
  driveKeys=new Set([...live_.keys()].map(tiny));keepDrive();drawCounts();
