@@ -652,7 +652,8 @@ function addPlays(into,from,key){
 let steadyOn=0,steadyIs=null;
 function steady(f){steadyOn++;try{return f()}finally{if(!--steadyOn)steadyIs=null}}
 function allPlays(){if(steadyIs)return steadyIs;const r=sumPlays();if(steadyOn)steadyIs=r;return r}
-function sumPlays(){regroup();const o=Object.values(others);if(!o.length&&!lead.size)return plays;const local=toLocal(),key=k=>leadKey(local(k)),into=addPlays({},plays,leadKey);for(const x of o)addPlays(into,x.plays||{},key);return into}
+function sumPlays(){regroup();const o=Object.values(others);if(!o.length&&!lead.size&&!files.some(t=>t.orig))return plays;const local=toLocal(),key=k=>leadKey(local(k)),into=addPlays({},plays,key); // les siennes aussi : un titre YouTube tenu par un fichier compte avec lui
+ for(const x of o)addPlays(into,x.plays||{},key);return into}
 function streak(){
  const days=new Set(Object.values(allPlays()).flatMap(M=>Object.keys(M.d).filter(d=>M.d[d]>=30))),d=new Date();let n=0;
  if(!days.has(dayOf(d)))d.setDate(d.getDate()-1); // la journée n'est pas finie
