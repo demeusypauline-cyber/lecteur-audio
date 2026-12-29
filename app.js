@@ -637,7 +637,8 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)saveplays()
 let others=json('sync-autres',{});for(const x of Object.values(others))unpack(x.plays);
 const keepOthers=()=>set('sync-autres',JSON.stringify(Object.fromEntries(Object.entries(others).map(([id,x])=>[id,{...x,plays:pack(x.plays||{})}]))));
 const toShared=()=>{const m=new Map(files.filter(t=>t.orig&&!t.orig.hors).map(t=>[t.key,t.orig.key]));return k=>m.get(k)||k};
-const toLocal=()=>{const m=new Map(files.filter(t=>t.orig&&!t.orig.hors).map(t=>[t.orig.key,t.key]));return k=>m.get(k)||k};
+const sameVideo=(t,id)=>files.filter(x=>x!==t&&x.orig&&!x.orig.hors&&x.orig.id===id).sort((x,y)=>x.key<y.key?-1:1)[0]; // deux fichiers pour une vidéo : tous les appareils prennent le même
+const toLocal=()=>{const m=new Map();for(const t of files)if(t.orig&&!t.orig.hors&&!(m.get(t.orig.key)<t.key))m.set(t.orig.key,t.key);return k=>m.get(k)||k};
 function addPlays(into,from,key){
  for(const [m,M] of Object.entries(from)){
   const I=into[m]||={t:{},h:Array(24).fill(0),d:{},j:{}};I.j||={};
@@ -1348,7 +1349,7 @@ async function unswap(t){
  const y=t.orig,old=t.file,g=t.was||{};if(!y)return;
  t.solo=[...new Set([...(t.solo||[]),y.id])];t.engraved=false;t.dirty=true;
  delete t.orig;delete t.le;delete t.thumb;delete t.was;t.tag={...g,...byHand(t)};t.at=Date.now();giveBack(t,y);
- const twin=files.find(x=>x!==t&&x.orig&&!x.orig.hors&&x.orig.id===y.id); // un autre fichier tient déjà cette vidéo : elle ne revient pas en double
+ const twin=sameVideo(t,y.id); // un autre fichier tient déjà cette vidéo : elle ne revient pas en double
  if(twin)moveTo(y,twin);else if(!yt.some(x=>x.id===y.id)){yt.unshift(y);set('yt-tracks',JSON.stringify(yt))}
  if(cur===t){$('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;atKey=y.key}
  draw();
@@ -1613,7 +1614,7 @@ $('hpair').hidden=true;
 $('pyes').onclick=answer(true);$('pnot').onclick=answer(false);
 function remove(t,fromElsewhere){
  if(t.drive&&!fromElsewhere){set('sync-suppr',JSON.stringify([...json('sync-suppr',[]),t.drive]));syncSoon()}
- if(t.orig&&!t.orig.hors){const y=t.orig,twin=files.find(x=>x!==t&&x.orig&&!x.orig.hors&&x.orig.id===y.id);if(twin){moveTo(t,twin);forget(t)}else if(!yt.some(x=>x.id===y.id)){moveTo(t,y);forget(t);yt.unshift(y);set('yt-tracks',JSON.stringify(yt));say('Fichier retiré : le titre YouTube est revenu.')}}
+ if(t.orig&&!t.orig.hors){const y=t.orig,twin=sameVideo(t,y.id);if(twin){moveTo(t,twin);forget(t)}else if(!yt.some(x=>x.id===y.id)){moveTo(t,y);forget(t);yt.unshift(y);set('yt-tracks',JSON.stringify(yt));say('Fichier retiré : le titre YouTube est revenu.')}}
  if(db)try{store('readwrite').delete(t.key)}catch(e){}
  files=files.filter(x=>x!==t);unqueue(t);
  if(cur===t){a.pause();a.removeAttribute('src');a.load();cur=null;ui();if(layers.includes('np'))back()}
