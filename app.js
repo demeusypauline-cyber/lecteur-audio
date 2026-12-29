@@ -872,21 +872,41 @@ function getPlayer(){
 const utf8=x=>new TextEncoder().encode(x),glue=(...l)=>{const o=new Uint8Array(l.reduce((n,x)=>n+x.length,0));let i=0;for(const x of l){o.set(x,i);i+=x.length}return o};
 const be=(n,size=4)=>Uint8Array.from({length:size},(_,i)=>Math.floor(n/2**(8*(size-1-i)))%256),rd=(b,i,size=4)=>{let n=0;for(let k=0;k<size;k++)n=n*256+b[i+k];return n};
 const latin=(b,i,n)=>String.fromCharCode(...b.subarray(i,i+n));
+// Anciennes étiquettes d'un MP3 : [version la plus haute, blocs gardés [nom, contenu, réglages], début du son].
+const OLD3={TRK:'TRCK',TPA:'TPOS',TYE:'TYER',TCO:'TCON',TP2:'TPE2',TP3:'TPE3',TCM:'TCOM',TBP:'TBPM',TLA:'TLAN',TPB:'TPUB',TCR:'TCOP',TEN:'TENC',TXT:'TEXT',TT1:'TIT1',TT3:'TIT3',TKE:'TKEY',TXX:'TXXX',ULT:'USLT',COM:'COMM'}; // noms de la version 2.2
+function oldTags(b){
+ const soft=i=>(b[i]&127)<<21|(b[i+1]&127)<<14|(b[i+2]&127)<<7|b[i+3]&127,out=[];let from=0,top=3;
+ const thin=x=>{const o=[];for(let i=0;i<x.length;i++){o.push(x[i]);if(x[i]===255&&x[i+1]===0)i++}return Uint8Array.from(o)}; // « désynchronisation » défaite
+ while(latin(b,from,3)==='ID3'){
+  const v=b[from+3],flags=b[from+5],end=Math.min(b.length,from+10+soft(from+6));let x=b.subarray(from+10,end),i=0;
+  if(v<4&&flags&128)x=thin(x);
+  if(v>2&&flags&64)i=v===4?(x[0]&127)<<21|(x[1]&127)<<14|(x[2]&127)<<7|x[3]&127:rd(x,0)+4;
+  if(v>=2&&v<=4){
+   if(v===4)top=4;const h=v===2?6:10,is=k=>k>=x.length||!x[k]||(v===2?/^[A-Z0-9]{3}$/:/^[A-Z0-9]{4}$/).test(latin(x,k,v===2?3:4));
+   while(i+h<x.length&&x[i]&&is(i)){
+    let id=latin(x,i,v===2?3:4),n=v===2?rd(x,i+3,3):rd(x,i+4);
+    if(v===4){const m=(x[i+4]&127)<<21|(x[i+5]&127)<<14|(x[i+6]&127)<<7|x[i+7]&127;if(!((x[i+4]|x[i+5]|x[i+6]|x[i+7])&128)&&(is(i+h+m)||!is(i+h+n)))n=m} // certains logiciels écrivent la taille comme en 2.3
+    if(n<1||i+h+n>x.length)break;
+    let set=v===2?[0,0]:[x[i+8],x[i+9]],body=x.slice(i+h,i+h+n);i+=h+n;
+    if(v===2){if(!(id=OLD3[id]))continue}
+    if(v===4&&flags&128&&!(set[1]&2)&&body.some((c,k)=>c===255&&body[k+1]===0))body=thin(body);
+    out.push([id,body,set,v]);
+   }
+  }
+  from+=10+soft(from+6)+(v===4&&flags&16?10:0);
+ }
+ return [top,out,from];
+}
 function tagMp3(b,g){
- const frames=[],frame=(id,body)=>frames.push(utf8(id),be(body.length),be(0,2),body);
+ const [ver,old,from]=oldTags(b),safe=n=>[n>>21&127,n>>14&127,n>>7&127,n&127],frames=[],frame=(id,body,set=[0,0])=>frames.push(utf8(id),ver===4?safe(body.length):be(body.length),set,body);
  const text=(id,v)=>{if(!v)return;const u=new Uint8Array(3+v.length*2);u.set([1,255,254]);for(let i=0;i<v.length;i++){const c=v.charCodeAt(i);u[3+i*2]=c&255;u[4+i*2]=c>>8}frame(id,u)};
  text('TIT2',g.title);text('TPE1',g.artist);text('TALB',g.album);
  if(g.pic)frame('APIC',glue([0],utf8('image/jpeg'),[0,3,0],g.pic));
- let from=0;
- while(latin(b,from,3)==='ID3'){ // ancienne étiquette retirée ; ses autres informations sont gardées quand le format est le même
-  const size=(b[from+6]<<21)|(b[from+7]<<14)|(b[from+8]<<7)|b[from+9],end=from+10+size;
-  if(b[from+3]===3&&!b[from+5])for(let i=from+10;i+10<end&&b[i];){
-   const id=latin(b,i,4),n=rd(b,i+4);if(!/^[A-Z0-9]{4}$/.test(id)||i+10+n>end)break;
-   if(!['TIT2','TPE1','TALB',...(g.pic?['APIC']:[])].includes(id))frames.push(b.slice(i,i+10+n));i+=10+n}
-  from=end+(b[from+5]&16?10:0);
- }
+ // le reste est gardé : numéro de piste, année, genre, paroles…
+ for(const [id,body,set,v] of old)if(!['TIT2','TPE1','TALB',...(g.pic?['APIC']:[])].includes(id)){if(v===ver)frame(id,body,set);else if(!set[1])frame(id,body)}
  const to=latin(b,b.length-128,3)==='TAG'?b.length-128:b.length,body=glue(...frames),n=body.length;
- return glue(utf8('ID3'),[3,0,0,n>>21&127,n>>14&127,n>>7&127,n&127],body,b.subarray(from,to));
+ if(from>=to)throw new Error('fichier abîmé');
+ return glue(utf8('ID3'),[ver,0,0,...safe(n)],body,b.subarray(from,to));
 }
 function tagFlac(b,g){
  const blocks=[];let i=4,last=false,comments=[],vendor=utf8('lecteur');
@@ -916,7 +936,28 @@ function tagMp4(b,g){
   if(['trak','mdia','minf','stbl'].includes(c.t))shift(c.in,o);
   else if(c.t==='stco'||c.t==='co64'){const w=c.t==='stco'?4:8;for(let k=0,n=rd(c.in,4);k<n;k++){const p=o+8+k*w,v=rd(newMoov,p,w);if(v>moov.at)newMoov.set(be(v+delta,w),p)}}}};
  shift(newMoov.subarray(8),8);
- return glue(...top.map(x=>x===moov?newMoov:x.all));
+ // fichier en fragments (vidéos YouTube) : chaque fragment dit où est son début dans le fichier ; l'index facultatif de la fin (mfra) est retiré
+ const moved=x=>{const o=x.all.slice(),dig=(l,base)=>{for(const c of boxes(l)){const at=base+c.at+(c.all.length-c.in.length);if(c.t==='traf')dig(c.in,at);else if(c.t==='tfhd'&&c.in[3]&1){const v=rd(o,at+8,8);if(v>moov.at)o.set(be(v+delta,8),at+8)}}};dig(x.in,x.all.length-x.in.length);return o};
+ return glue(...top.filter(x=>x.t!=='mfra').map(x=>x===moov?newMoov:x.t==='moof'?moved(x):x.all));
+}
+// Avant la version 135, écrire le titre dans un M4A en fragments décalait ces adresses. Le son est intact : on les remet en face. null : rien à réparer.
+function healMp4(b){
+ const box=(i,end)=>{let n=rd(b,i),h=8;if(n===1){n=rd(b,i+8,8);h=16}if(n===0)n=end-i;return i+8<=end&&n>=h&&i+n<=end?[latin(b,i+4,4),i+h,i+n]:null},spots=[];
+ for(let i=0,x;x=box(i,b.length);i=x[2])if(x[0]==='moof')for(let j=x[1],y;y=box(j,x[2]);j=y[2])if(y[0]==='traf')for(let k=y[1],z;z=box(k,y[2]);k=z[2])if(z[0]==='tfhd'&&b[z[1]+3]&1)spots.push([i,z[1]+8]);
+ if(!spots.length)return null;const gap=spots[0][0]-rd(b,spots[0][1],8);
+ if(!gap||spots.some(([at,p])=>at-rd(b,p,8)!==gap))return null; // seulement si tout est décalé du même nombre
+ const o=b.slice();for(const [at,p] of spots)o.set(be(at,8),p);return o;
+}
+async function healAll(){
+ if(get('m4a-ok')||!db)return;let bad=0;
+ for(const t of files.filter(t=>t.rev))try{
+  const old=t.file;if(latin(new Uint8Array(await old.slice(0,12).arrayBuffer()),4,4)!=='ftyp')continue;
+  const x=healMp4(new Uint8Array(await old.arrayBuffer()));if(!x)continue;
+  if(cur===t||!files.includes(t)||t.file!==old){bad++;continue}
+  const rev=t.rev;t.file=new File([x],old.name,{type:old.type,lastModified:Date.now()});t.rev=Date.now();
+  try{await saveFile(t)}catch(e){t.file=old;t.rev=rev;throw e}syncSoon();
+ }catch(e){bad++}
+ if(!bad)set('m4a-ok','1');
 }
 // Pochette YouTube, recadrée en carré comme dans l'appli. Si YouTube refuse la lecture directe, le script Google la lit.
 const square=async blob=>{const i=await createImageBitmap(blob),n=Math.min(i.width,i.height),side=Math.min(n,800),c=document.createElement('canvas');c.width=c.height=side;c.getContext('2d').drawImage(i,(i.width-n)/2,(i.height-n)/2,n,n,0,0,side,side);
@@ -1593,7 +1634,7 @@ try{
  const r=indexedDB.open('lecteur',1);
  r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'key'});r.onerror=()=>say('Chrome n’arrive pas à ouvrir la mémoire de tes fichiers. Ferme le lecteur puis rouvre-le.');
  r.onsuccess=()=>{db=r.result;stay(db,'lecteur',x=>{db=x});const q=store('readonly').getAll();q.onsuccess=()=>{
-  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));unmore();forgetOld();draw();restore();measure();syncAll();scan();setTimeout(engraveAll,5000)}};
+  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));unmore();forgetOld();draw();restore();measure();syncAll();scan();setTimeout(()=>healAll().finally(engraveAll),5000)}};
 }catch(e){say('Ce navigateur ne garde pas les fichiers.')}
 
 // ---------- compte YouTube ----------
@@ -1764,7 +1805,7 @@ function drawTally(){
 async function scan(){
  if(!db||!watchDb||scanning)return;scanning=true;let added=0,full=false;const sum={all:0,ok:0,twice:0,off:0,gone:0,wait:0,bad:0,other:0},had=new Set();const fresh=[];locked=[];
  for(const w of watch){
-  if(await w.handle.queryPermission({mode:'read'})!=='granted'){locked.push(w);continue}
+  if(await w.handle.queryPermission({mode:'read'}).catch(()=>'')!=='granted'){locked.push(w);continue}
   const count={},seen=new Set(w.seen),every=[],bad=new Set();let new_=0;
   try{
    for await(const [path,h,odd] of sounds(w.handle)){
