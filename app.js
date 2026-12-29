@@ -2053,7 +2053,7 @@ function why_(l){
   if(!navigator.onLine)say_(what+'Pas d’internet : ça reprendra tout seul.');
   else if(onlyWifi())say_(what+'En attente du Wi-Fi : active « Synchroniser aussi en 4G / 5G » pour ne plus attendre.');
   else if(todo){const gone=(Date.now()-todo.at)/1000,left=todo.n-todo.done,min=todo.done>4?Math.ceil(gone/todo.done*left/60):0;
-   say_(what+'C’est en cours'+(min?' : encore environ '+(min<60?many(min,'minute'):Math.floor(min/60)+' h '+two(min%60)):'')+'. Laisse le lecteur affiché à l’écran : Android met l’envoi en pause quand il est fermé.')}
+   say_(what+'C’est en cours'+(min?' : encore environ '+(min<60?many(min,'minute'):Math.floor(min/60)+' h '+two(min%60)):'')+'. Laisse le lecteur affiché, ou écoute un de tes MP3 : sinon Android met la synchronisation en pause.')}
   else if(syncBusy)say_(what+'Vérification du Drive…');
   else if(syncErr)say_(what+'Arrêté : '+syncErr+'. Nouvel essai tout seul dans 3 minutes au plus, si le lecteur reste affiché.');
   else if(mine>unread.size||miss)say_(what+'Ça reprend tout seul dans 3 minutes au plus, si le lecteur reste affiché.');
@@ -2199,6 +2199,7 @@ async function syncFiles(){
  return wifi?many(n,'fichier')+' en attente du Wi-Fi':later?many(later,'fichier')+' à la prochaine fois':'';
 }
 // --- lecture en cours : reprise sur un autre appareil
+const unfinished=()=>files.some(t=>!t.drive&&!unread.has(t.key))||!!driveKeys&&(k=>[...driveKeys].some(x=>!k.has(x)))(new Set(files.map(t=>tiny(t.key))));
 let sig_='',sentAt=0,offer=null,offerAt=0,refusedOffer=get('sync-refus')||'',lastPlay=+get('joue-at')||0,oldScript=false;
 // d : secondes depuis la dernière vraie lecture. Un appareil en pause qui donne de ses nouvelles n'est pas plus récent pour autant.
 // « cede » : la lecture est partie sur un autre appareil, celui-ci n'a plus rien à proposer tant qu'il ne rejoue pas.
@@ -2237,7 +2238,7 @@ setInterval(()=>{
  if(!navigator.onLine)return;
  if(lastPlay&&sig!==sig_&&(isOn||sig_.endsWith('true'))||now-sentAt>(isOn?15000:20000)&&!document.hidden||isOn&&now-sentAt>15000)tellNow();
  sig_=sig;drawOffer();
- if(!document.hidden&&now-syncAt>($('settings').hidden?18e4:2e4))syncAll(); // paramètres ouverts : les comptes se mettent à jour sous ses yeux
+ if(now-syncAt>($('settings').hidden||document.hidden?18e4:2e4)&&(!document.hidden||isOn&&!cur.id&&unfinished()))syncAll(); // paramètres ouverts : les comptes suivent. Écran éteint : Android laisse l'appli active pendant qu'un MP3 joue
 },1000);
 document.addEventListener('visibilitychange',()=>{
  if(!script_())return;
