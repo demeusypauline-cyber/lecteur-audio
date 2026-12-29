@@ -1,6 +1,7 @@
 // Une seule bibliothèque : fichiers du téléphone et titres YouTube, avec la même file de lecture.
 const $=i=>document.getElementById(i),a=$('a');
-const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}},set=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){if(!fullTold&&/quota/i.test(e.name)){fullTold=true;say('La mémoire du lecteur est pleine : tes dernières écoutes risquent de ne pas être gardées.')}}};let fullTold=false;
+const get=k=>{try{return localStorage.getItem(k)}catch(e){return null}},set=(k,v)=>{if(gone)return;try{localStorage.setItem(k,v)}catch(e){if(!fullTold&&/quota/i.test(e.name)){fullTold=true;say('La mémoire du lecteur est pleine : tes dernières écoutes risquent de ne pas être gardées.')}}};let fullTold=false;
+let gone=false;const came=location.href; // gone : une autre fenêtre a pris le relais, celle-ci n'écrit plus rien
 const json=(k,d)=>{try{return JSON.parse(get(k))||d}catch(e){return d}};
 const fmt=s=>{s=Math.floor(s||0);const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(s%60).padStart(2,'0');return h?h+':'+String(m).padStart(2,'0')+':'+x:m+':'+x};
 // Message en bas de l'écran ; il s'efface seul, sauf pendant une opération en cours (« … »).
@@ -67,7 +68,8 @@ function regroup(){
 }
 const leadKey=k=>lead.get(k)||k;
 const shown=()=>{regroup();return files.slice().reverse().concat(live()).filter(t=>!lead.has(t.key))};
-const newest=l=>l.sort((x,y)=>(y.at||0)-(x.at||0)); // fichiers et YouTube mélangés, le plus récent en haut ; sans date connue : à la fin, dans l'ordre de YouTube
+const newest=l=>l.sort((x,y)=>(y.at||0)-(x.at||0)||!!y.file-!!x.file||(x.file?x.key<y.key?-1:1:0)); // même date : même ordre sur tous les appareils
+// fichiers et YouTube mélangés, le plus récent en haut ; sans date connue : à la fin, dans l'ordre de YouTube
 function all(){
  const l=shown(),by=sortBy;
  if(by==='recent')newest(l);
@@ -459,20 +461,22 @@ const start=(rows,from,id)=>{const t=on('shuf')?pick(rows):rows[0];setQueue(rows
 // Chaque titre a sa date : deux appareils peuvent changer la même playlist en même temps sans rien perdre.
 let playlists=json('playlists',{});
 for(const p of Object.values(playlists))if(p.keys){p.songs=Object.fromEntries(p.keys.map((k,i)=>[k,[p.at+i/1e3,p.at,1]]));delete p.keys}
-const inside=p=>Object.entries(p.songs).filter(([,x])=>x[2]).sort(([,x],[,y])=>x[0]-y[0]).map(([k])=>k),lastOf=p=>Object.values(p.songs).reduce((n,x)=>Math.max(n,x[1]),p.at);
+// Deux gestes à la même milliseconde sur deux appareils : tous gardent le même, sinon ils resteraient différents pour toujours.
+const later_=(x,y)=>(x?.at||0)>(y?.at||0)||!!x?.at&&x.at===y?.at&&JSON.stringify(x)>JSON.stringify(y);
+const inside=p=>Object.entries(p.songs).filter(([,x])=>x[2]).sort(([j,x],[k,y])=>x[0]-y[0]||(j<k?-1:1)).map(([k])=>k),lastOf=p=>Object.values(p.songs).reduce((n,x)=>Math.max(n,x[1]),p.at);
 function joinLists(from){ // playlists d'un autre appareil ; vrai si quelque chose a changé
  let new_=false;
  for(const [id,x] of Object.entries(from||{})){
   if(!x?.songs)continue;const p=playlists[id]||={name:x.name,at:0,songs:{}};
-  if(x.at>p.at){p.name=x.name;p.at=x.at;x.gone?p.gone=true:delete p.gone;new_=true}
-  for(const [k,s] of Object.entries(x.songs))if(!p.songs[k]||s[1]>p.songs[k][1]){p.songs[k]=s;new_=true}
+  if(x.at>p.at||x.at===p.at&&(x.gone?'':' ')+x.name>(p.gone?'':' ')+p.name){p.name=x.name;p.at=x.at;x.gone?p.gone=true:delete p.gone;new_=true}
+  for(const [k,s] of Object.entries(x.songs))if(!p.songs[k]||s[1]>p.songs[k][1]||s[1]===p.songs[k][1]&&String(s)>String(p.songs[k])){p.songs[k]=s;new_=true}
  }
  return new_;
 }
 function keepLists(p){if(p)p.at=Date.now();set('playlists',JSON.stringify(playlists));drawPages();syncSoon()}
 function lists(){
  regroup();const by=byKey(),local=toLocal(),ok=k=>{const x=local(k),t=by.get(leadKey(by.get(x)?.key||x));return t&&!t.no?t:null};
- return Object.entries(playlists).filter(([,p])=>!p.gone).sort(([,x],[,y])=>lastOf(y)-lastOf(x)).map(([key,p])=>({key,kind:'plist',name:p.name,artist:'',list:[...new Set(inside(p).map(ok).filter(Boolean))]}));
+ return Object.entries(playlists).filter(([,p])=>!p.gone).sort(([j,x],[k,y])=>lastOf(y)-lastOf(x)||(j<k?-1:1)).map(([key,p])=>({key,kind:'plist',name:p.name,artist:'',list:[...new Set(inside(p).map(ok).filter(Boolean))]}));
 }
 // Playlists automatiques : elles se remplissent seules, et ne s'affichent que si elles ont des titres.
 function autos(){return steady(autos_)}
@@ -653,7 +657,7 @@ function addPlays(into,from,key){
 let steadyOn=0,steadyIs=null;
 function steady(f){steadyOn++;try{return f()}finally{if(!--steadyOn)steadyIs=null}}
 function allPlays(){if(steadyIs)return steadyIs;const r=sumPlays();if(steadyOn)steadyIs=r;return r}
-function sumPlays(){regroup();const o=Object.values(others);if(!o.length&&!lead.size&&!files.some(t=>t.orig))return plays;const local=toLocal(),key=k=>leadKey(local(k)),into=addPlays({},plays,key); // les siennes aussi : un titre YouTube tenu par un fichier compte avec lui
+function sumPlays(){regroup();const o=Object.values(others);if(!o.length&&!lead.size&&!files.some(t=>t.orig))return plays;const local=toLocal(),key=k=>leadKey(local(k)),shared=toShared(),into=addPlays({},plays,k=>key(shared(k))); // deux fichiers pour une vidéo : comptés sur le même que chez les autres appareils ; les siennes aussi : un titre YouTube tenu par un fichier compte avec lui
  for(const x of o)addPlays(into,x.plays||{},key);return into}
 function streak(){
  const days=new Set(Object.values(allPlays()).flatMap(M=>Object.keys(M.d).filter(d=>M.d[d]>=30))),d=new Date();let n=0;
@@ -1693,7 +1697,7 @@ async function ask(action,data){
   try{j=JSON.parse(x);ok=true;break}catch(e){const d=new DOMParser().parseFromString(x,'text/html');d.querySelectorAll('script,style').forEach(e=>e.remove());page=(d.body?.textContent||d.title||'').replace(/\s+/g,' ').trim().slice(0,160)}
  }
  if(!ok)throw new Error('Google a répondu par une page d’erreur (« '+action+' », '+n+') : '+(page||'page vide'));
- if(j?.erreur)throw new Error(j.erreur);
+ if(j?.erreur)throw new Error(/urlfetch|bandwidth/i.test(j.erreur)?'Google limite le nombre d’échanges par jour, ça reprendra demain':j.erreur);
  if(!j||typeof j!=='object'||ANSWER[action]&&!(ANSWER[action] in j))throw Object.assign(new Error('cette adresse ne répond pas comme le script du lecteur (« '+action+' » → '+(j&&typeof j==='object'?Object.keys(j).slice(0,4).join(', ')||'vide':typeof j)+')'+(j?.error||j?.message?' : '+String(j.error?.message||j.error||j.message).slice(0,120):'')),{wrong:true});
  return j;
 }
@@ -2078,12 +2082,12 @@ async function syncStats(){
  for(const a of r.autres){
   if(!a.donnees)continue;fresh=true;
   others[a.id]={version:a.version,nom:a.donnees.nom,plays:unpack(a.donnees.plays),attente:a.donnees.attente,ici:a.donnees.ici,tous:a.donnees.tous,le:a.donnees.le,recents:a.donnees.recents};
-  let who_=false;for(const [k,x] of Object.entries(a.donnees.artistes||{}))if(!merged[k]||x.at>merged[k].at){merged[k]=x;who_=true}
+  let who_=false;for(const [k,x] of Object.entries(a.donnees.artistes||{}))if(!merged[k]||later_(x,merged[k])){merged[k]=x;who_=true}
   const list_=joinLists(a.donnees.listes);
   if(list_)set('playlists',JSON.stringify(playlists));
   if(who_){set('artistes',JSON.stringify(merged));know=null}
   if(who_||list_)draw();
-  for(const [k,x] of Object.entries(a.donnees.liens||{}))if(!links[k]||x.at>links[k].at){links[k]=x;joinedNow=true} // le geste le plus récent gagne
+  for(const [k,x] of Object.entries(a.donnees.liens||{}))if(!links[k]||later_(x,links[k])){links[k]=x;joinedNow=true} // le geste le plus récent gagne
   // on n'applique que ce qui a changé depuis la dernière fois
   const seen=done[a.id]||={};
   for(const [k,v] of Object.entries(a.donnees.mult||{})){const f=v/(seen[k]??1);seen[k]=v;if(Math.abs(f-1)>1e-9){const t={key:local(k)};notes[t.key]=+(ownNote(t)*f).toPrecision(12)}}
@@ -2166,8 +2170,8 @@ async function syncFiles(){
   if(f.infos.orig&&!t.orig&&!t.dirty){if(adopt(t,f.infos)){await saveFile(t);draw()}else later++}
   if(f.infos.alb&&!t.alb){t.alb=f.infos.alb;if(!albumOf(t)&&f.infos.tag?.album)t.tag={...t.tag,album:f.infos.tag.album};if(!t.orig&&f.infos.tag?.artist&&f.infos.tag.title)t.tag={...t.tag,artist:f.infos.tag.artist,title:f.infos.tag.title};await saveFile(t);draw()}
   if(f.infos.cherche&&!t.cherche){t.cherche=f.infos.cherche;await saveFile(t)}
-  if((f.infos.edit?.at||0)>(t.edit?.at||0)){t.edit=f.infos.edit;t.tag={...t.tag,...byHand(t)};if(t.was)Object.assign(t.was,byHand(t));await saveFile(t);draw()} // infos corrigées sur un autre appareil
-  if((t.edit?.at||0)>(f.infos.edit?.at||0))t.dirty=true; // correction effacée du Drive par l'envoi simultané d'un autre appareil : on la remet
+  if(later_(f.infos.edit,t.edit)){t.edit=f.infos.edit;t.tag={...t.tag,...byHand(t)};if(t.was)Object.assign(t.was,byHand(t));await saveFile(t);draw()} // infos corrigées sur un autre appareil
+  if(later_(t.edit,f.infos.edit))t.dirty=true; // correction effacée du Drive par l'envoi simultané d'un autre appareil : on la remet
   if(!t.dirty&&f.infos.solo){ // « Non » ou annulation faits sur un autre appareil
    for(let k=0;k<9&&t.orig&&f.infos.orig?.id!==t.orig.id&&f.infos.solo.includes(t.orig.id);k++){await unswap(t);t.rev=0;t.dirty=false}
    if(String(t.solo||'')!==String(f.infos.solo)){t.solo=f.infos.solo;await saveFile(t);drawDoubts()}
@@ -2177,26 +2181,26 @@ async function syncFiles(){
   const theirs=f.infos.rev||0,ours=t.rev||0; // contenu réécrit (étiquettes) : la version la plus récente remplace l'autre
   if(theirs!==ours&&onlyWifi()){later++;continue}
   const infos_=async()=>{if(!t.dirty||!files.includes(t)||!t.drive)return;t.dirty=false;try{await ask('infos',{id:t.drive,infos:infosOf(t)})}catch(e){t.dirty=true;throw e}await saveFile(t)};
-  if(ours>theirs){t.drive=f.id;late.push(()=>files.includes(t)&&sendFile(t));continue}
+  if(ours>theirs){t.drive=f.id;late.push(async()=>{if(files.includes(t))await sendFile(t)});continue}
   if(theirs>ours){late.push(async()=>{if(!files.includes(t)||(t.rev||0)!==ours)return;const file=await bytesOf(f),g=await readTag(file);t.file=file;t.rev=theirs;t.engraved=f.infos.engraved;t.tag={...t.tag,...f.infos.tag,...byHand(t),...(g.pic&&{pic:g.pic})};await saveFile(t);drawSoon();await infos_()});continue}
   if(t.dirty)late.unshift(infos_);
  }
  if(moved_)draw();
  const up=files.filter(t=>!t.drive&&!live_.has(t.key)),down=[...live_.values()].filter(f=>!files.some(t=>t.key===f.infos.key)),n=up.length+down.length;up.sort((x,y)=>unread.has(x.key)-unread.has(y.key));
  const wifi=n>0&&onlyWifi();if(wifi){await tell();up.length=down.length=0} // les corrections de texte, minuscules, passent quand même
- let i=0,halt=null,slow=false;todo={n:up.length+down.length+late.length,done:0,at:Date.now()};
+ let i=0,halt=null,slow=0;todo={n:up.length+down.length+late.length,done:0,at:Date.now()};
  // un fichier qui échoue est repris une fois, puis laissé pour plus tard sans bloquer les suivants ; trois échecs de suite : le réseau ou Google refuse, on arrête
  let miss=0;
  const one=async(text,f)=>{
   i++;
   for(const wait of [0,5000]){
    if(wait)await new Promise(r=>setTimeout(r,wait));status(text+' '+Math.min(i,todo.n)+' sur '+todo.n+'…');
-   try{if(await f()===false)later++;miss=0;todo.done++;return}catch(e){if(e.unread){todo.done++;return void later++}slow=true;if(wait){todo.done++;if(++miss>2||old_(e)||/pas assez de place/.test(e.message))halt||=e;later++}}
+   try{if(await f()===false)later++;miss=0;if(slow)slow--;todo.done++;return}catch(e){if(e.unread){todo.done++;return void later++}slow=5;if(wait){todo.done++;if(++miss>2||old_(e)||/pas assez de place/.test(e.message))halt||=e;later++}}
    if(halt)return;
   }
  };
- // trois à la fois, et un seul à la fois dès que Google ou le réseau peine ; on attend toujours la fin des envois commencés
- const each=async(l,text,f)=>{const q=[...l];await Promise.all([0,1,2].map(async k=>{while(q.length&&!halt&&(!k||!slow)){const x=q.shift();await one(text,()=>f(x))}}));if(halt)throw halt};
+ // trois à la fois ; un seul quand Google ou le réseau peine, jusqu'à cinq réussites. On attend toujours la fin des envois commencés
+ const each=async(l,text,f)=>{const q=[...l];await Promise.all([0,1,2].map(async k=>{while(q.length&&!halt){if(k&&slow){await new Promise(r=>setTimeout(r,500));continue}const x=q.shift();await one(text,()=>f(x))}}));if(halt)throw halt};
  let sent=0;
  try{
  await each(up,'Envoi',async t=>{
@@ -2564,6 +2568,19 @@ if('serviceWorker'in navigator&&'caches'in window){
  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-swAt>6e5){swAt=Date.now();r.update().catch(()=>{})}})).catch(()=>{});
  navigator.serviceWorker.addEventListener('controllerchange',async()=>{outdated=(await caches.keys()).some(k=>+k.replace('lecteur-v','')>+myVersion);renew()});
  document.addEventListener('visibilitychange',renew);setInterval(renew,6e4);
+}
+// Une seule fenêtre à la fois : deux lecteurs ouverts ensemble effaceraient les écoutes l'un de l'autre.
+// La dernière ouverte prend le relais ; l'ancienne enregistre tout, répond, puis se met en pause. La nouvelle relit alors ce qui vient d'être enregistré.
+if('BroadcastChannel'in window){
+ const c=new BroadcastChannel('lecteur-fenetre'),me=[Date.now(),Math.random()];
+ c.onmessage=({data:{de,suite}})=>{
+  if(gone)return;
+  if(suite){if(suite.join()===me.join()&&Date.now()-me[0]<4000){gone=true;location.replace(came.split('#')[0])}return}
+  if(de[0]<me[0]||de[0]===me[0]&&de[1]<me[1])return;
+  if(Date.now()-de[0]<4000){listen();dirty=true;saveplays();savePos();keep()} // réveillée longtemps après : ses données sont déjà enregistrées, et plus vieilles
+  gone=true;c.postMessage({suite:de});location.replace('pause.html');
+ };
+ c.postMessage({de:me});
 }
 draw();restore();auto();
 if(yt.length)getPlayer().catch(()=>{}); // prêt avant le premier toucher, pour démarrer tout de suite
