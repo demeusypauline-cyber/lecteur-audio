@@ -734,8 +734,9 @@ setInterval(()=>{if(!document.hidden&&layers.at(-1)==='recap')drawLive()},5000);
 function drawChart(){
  const lib=new Map(files.concat(yt).map(t=>[t.key,t])),now5=moment_().slice(0,5).map(x=>x[0]),hist=now5.length?lately():[],end=hist.at(-1),top5=now5.map(k=>lib.get(k)),box=$('cbox');$('rchart').hidden=false;$('cread').replaceChildren();box.replaceChildren();chartFive=now5.join();
  const day=(d,o={day:'numeric',month:'short'})=>frDay(new Date(d+'T12:00'),o),soon=day(nextChart(),{weekday:'long',day:'numeric',month:'long'});
+ if(dayNo(dayOf(new Date()))<chart0){$('chint').textContent='Commence le '+soon+'.';return} // rien n'est dessiné avant (choix de Pauline)
  if(!top5.length){$('chint').textContent='Aucune écoute cette semaine.';return}
- $('chint').textContent='Tes 5 premières musiques du moment. Plus c’est haut, plus tu les as écoutées sur 7 jours. '+(dayNo(dayOf(new Date()))<chart0?'Leur évolution se dessinera à partir du '+soon+'.':'Mis à jour tous les jours.');
+ $('chint').textContent='Tes 5 premières musiques du moment. Plus c’est haut, plus tu les as écoutées sur 7 jours. Mis à jour tous les jours.';
  const keys=top5.map(t=>t.key),names=top5.map(t=>parts(t).title);
  for(const k of [...inkOf.keys()])if(!keys.includes(k))inkOf.delete(k);
  for(const k of keys)if(!inkOf.has(k))inkOf.set(k,INKS.find(c=>![...inkOf.values()].includes(c)));
