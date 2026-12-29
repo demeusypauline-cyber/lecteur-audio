@@ -556,6 +556,7 @@ function unpack(all_){
 const plays=unpack(json('plays',{})),playNames=json('plays-noms',{});
 const recents=json('recents',[]); // derniers titres écoutés : [titre, date], le plus récent d'abord
 let heard=0,counted=false,tickAt=0,wasOn=false,dirty=false,span=get('span')||'month';
+const frDay=(d,o)=>d.toLocaleDateString('fr',o).replace(/(^| )1 (?=\p{L})/u,'$11er '); // « 1er janvier »
 const two=n=>String(n).padStart(2,'0'),monthOf=d=>d.getFullYear()+'-'+two(d.getMonth()+1),dayOf=d=>monthOf(d)+'-'+two(d.getDate());
 // Note : 100 au départ, +20 % quand 80 % du titre a été écouté, −20 % quand on le passe avant 30 %. Une fois par lecture, sans limite.
 const notes=json('notes',{});let won=false;
@@ -728,7 +729,7 @@ function drawLive_(){
 setInterval(()=>{if(!document.hidden&&layers.at(-1)==='recap')drawLive()},5000);
 function drawChart(){
  const lib=new Map(files.concat(yt).map(t=>[t.key,t])),now5=moment_().slice(0,5).map(x=>x[0]),hist=now5.length?lately():[],end=hist.at(-1),top5=now5.map(k=>lib.get(k)),box=$('cbox');$('rchart').hidden=false;$('cread').replaceChildren();box.replaceChildren();chartFive=now5.join();
- const day=(d,o={day:'numeric',month:'short'})=>new Date(d+'T12:00').toLocaleDateString('fr',o),soon=day(nextChart(),{weekday:'long',day:'numeric',month:'long'});
+ const day=(d,o={day:'numeric',month:'short'})=>frDay(new Date(d+'T12:00'),o),soon=day(nextChart(),{weekday:'long',day:'numeric',month:'long'});
  if(!top5.length){$('chint').textContent='Aucune écoute cette semaine.';return}
  $('chint').textContent='Tes 5 premières musiques du moment. Plus c’est haut, plus tu les as écoutées sur 7 jours. '+(dayNo(dayOf(new Date()))<chart0?'Leur évolution se dessinera à partir du '+soon+'.':'Mis à jour tous les jours.');
  const keys=top5.map(t=>t.key),names=top5.map(t=>parts(t).title);
@@ -1960,7 +1961,7 @@ function drawCounts(){
   line('Titres dans cet appareil',d.all?d.all.size:d.ici+d.wait.size);
   line('Pas encore dans le Drive',D?d.only.filter(k=>n.get(k)===1).length:null);
   line('Manquants par rapport au Drive',D?d.all?[...D].filter(k=>!d.all.has(k)).length:Math.max(0,D.size-d.ici-(d.wait.size-d.only.length)):null);
-  if(!d.me&&d.le){const p=document.createElement('p'),t=new Date(d.le);p.className='hint';p.textContent='Dernier changement reçu : '+(dayOf(t)===dayOf(new Date())?'aujourd’hui':t.toLocaleDateString('fr',{day:'numeric',month:'long'}))+' à '+t.toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'})+'.';out.push(p)}
+  if(!d.me&&d.le){const p=document.createElement('p'),t=new Date(d.le);p.className='hint';p.textContent='Dernier changement reçu : '+(dayOf(t)===dayOf(new Date())?'aujourd’hui':frDay(t,{day:'numeric',month:'long'}))+' à '+t.toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'})+'.';out.push(p)}
  }
  const both=[...n.values()].filter(x=>x>1).length;
  if(both){head('Sur plusieurs appareils');line('Pas encore dans le Drive',both)}
@@ -2253,7 +2254,7 @@ function grip(li,t,list=upnext,done){
 let pastOn=false;
 function drawPast(){
  $('qnexts').hidden=pastOn;$('qpast').hidden=!pastOn;[...$('qtabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',!!i===pastOn));if(!pastOn)return;
- const by=byKey(),local=toLocal(),today=dayOf(new Date()),when=n=>{const d=new Date(n),h=d.toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'});return dayOf(d)===today?h:d.toLocaleDateString('fr',{weekday:'short',day:'numeric',month:'short'})+' à '+h};
+ const by=byKey(),local=toLocal(),today=dayOf(new Date()),when=n=>{const d=new Date(n),h=d.toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'});return dayOf(d)===today?h:frDay(d,{weekday:'short',day:'numeric',month:'short'})+' à '+h};
  const l=[...recents.slice(0,60),...Object.values(others).flatMap(x=>x.recents||[])].sort((x,y)=>y[1]-x[1]||(x[0]<y[0]?-1:1)).map(([k,n])=>{const x=local(k);return [by.get(leadKey(by.get(x)?.key||x)),n]}).filter(([t],i,a_)=>t&&!t.no&&t!==a_[i-1]?.[0]).slice(0,60);
  $('qnone').hidden=l.length>0;
  $('qold').replaceChildren(...l.map(([t,n])=>{const li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,when(n)].filter(Boolean).join(' • ');b.className='t';b.append(art(t),x);b.onclick=()=>{setQueue(all(),'Titres likés');load(t,true)};li.append(b,btn('x','Ajouter '+parts(t).title+' à la file d’attente','queue',()=>enqueue(t)));li.dataset.key=t.key;return li}));
