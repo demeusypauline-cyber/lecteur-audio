@@ -969,6 +969,13 @@ async function coverOf(id){
 }
 const kindOf=b=>latin(b,0,4)==='fLaC'?tagFlac:latin(b,4,4)==='ftyp'?tagMp4:latin(b,0,3)==='ID3'||b[0]===255&&(b[1]&224)===224?tagMp3:null;
 const lengthOf=file=>new Promise(ok=>{const u=URL.createObjectURL(file),m=new Audio(),end=x=>{URL.revokeObjectURL(u);ok(x)};m.preload='metadata';m.onloadedmetadata=()=>end(m.duration);m.onerror=()=>end(0);setTimeout(end,8000,0);m.src=u});
+// Le fichier réécrit est relu avant de remplacer l'ancien : même durée, et le son se décode au milieu et vers la fin.
+const readable=file=>new Promise(ok=>{const u=URL.createObjectURL(file),m=new Audio(),end=x=>{URL.revokeObjectURL(u);m.onerror=m.onseeked=null;m.removeAttribute('src');ok(x)},at=[.5,.9];m.preload='auto';m.muted=true;m.onerror=()=>end(false);setTimeout(end,8000,false);
+ const next=()=>{if(!at.length)return end(!m.error&&m.readyState>1);m.currentTime=m.duration*at.shift()};m.onloadedmetadata=()=>isFinite(m.duration)?next():end(false);m.onseeked=next;m.src=u});
+async function sameSound(old,file){
+ const was=await lengthOf(old),now=await lengthOf(file);if(!now||isFinite(was)&&Math.abs(was-now)>1)throw new Error('durée changée'); // au moindre doute, on garde l'original
+ if(!await readable(file)&&await readable(old))throw new Error('son illisible');
+}
 // t.rev : date de l'écriture dans le fichier. La version la plus récente gagne sur tous les appareils.
 // Les infos YouTube ne sont écrites dans le fichier que lorsque la fusion est définitive (60 jours). Avant, le fichier reste intact.
 // source(t) : [titre YouTube dont le fichier prend les infos, date de la fusion]
@@ -988,8 +995,7 @@ async function saveEdit(t,e){
  try{
   const old=t.file,write=kindOf(new Uint8Array(await old.slice(0,12).arrayBuffer()));
   if(write){
-   const file=new File([write(new Uint8Array(await old.arrayBuffer()),{...e,pic:null})],old.name,{type:old.type,lastModified:Date.now()}),was=await lengthOf(old),now=await lengthOf(file);
-   if(!now||isFinite(was)&&Math.abs(was-now)>1)throw new Error('durée changée');
+   const file=new File([write(new Uint8Array(await old.arrayBuffer()),{...e,pic:null})],old.name,{type:old.type,lastModified:Date.now()});await sameSound(old,file);
    if(!files.includes(t)||t.file!==old)throw new Error('occupé');
    t.file=file;t.rev=Date.now();
   }
@@ -1003,7 +1009,7 @@ async function engrave(t){
  Object.assign(g,byHand(t));const old=t.file,write=kindOf(new Uint8Array(await old.slice(0,12).arrayBuffer()));if(!write)return 'format';
  const c=await coverOf(y.id);if(!c&&t.rev)return 'photo';
  const pic=c&&new Uint8Array(await c.blob.arrayBuffer()),file=new File([write(new Uint8Array(await old.arrayBuffer()),{...g,pic,side:c?.side})],old.name,{type:old.type,lastModified:Date.now()});
- const was=await lengthOf(old),now=await lengthOf(file);if(!now||isFinite(was)&&Math.abs(was-now)>1)throw new Error('durée changée'); // au moindre doute, on garde l'original
+ await sameSound(old,file);
  if(!files.includes(t)||t.file!==old)return 'plus tard';
  const before={file:t.file,rev:t.rev,tag:t.tag,pic:t.engraved};
  t.file=file;t.rev=Date.now();t.engraved=!!c;t.tag={...t.tag,...g,...(c&&{pic:c.blob})};
@@ -1349,7 +1355,7 @@ async function unswap(t){
   await saveFile(t);const write=t.rev&&kindOf(new Uint8Array(await old.slice(0,12).arrayBuffer()));
   if(write){
    const c=g.pic&&await square(g.pic).catch(()=>null),p=parts(t),file=new File([write(new Uint8Array(await old.arrayBuffer()),{title:p.title,artist:p.artist,album:albumOf(t),pic:c?new Uint8Array(await c.blob.arrayBuffer()):null,side:c?.side})],old.name,{type:old.type,lastModified:Date.now()});
-   if(await lengthOf(file)&&files.includes(t)&&t.file===old){t.file=file;t.rev=Date.now();await saveFile(t)}
+   await sameSound(old,file);if(files.includes(t)&&t.file===old){t.file=file;t.rev=Date.now();await saveFile(t)}
   }
  }catch(e){}
  syncSoon();
