@@ -782,15 +782,18 @@ function moved_(hist,k,r){
  if(!n){e.textContent='=';e.setAttribute('aria-label','même place');return e}
  e.classList.toggle('up',n>0);e.innerHTML='<svg aria-hidden="true"><use href="#i-'+(n>0?'up':'fall')+'"/></svg>';e.append(Math.abs(n));e.setAttribute('aria-label',(n>0?'monte de ':'descend de ')+Math.abs(n));return e;
 }
-// Deux pages côte à côte : on glisse de l'une à l'autre. La hauteur suit la page visible.
+// Deux pages côte à côte : on glisse de l'une à l'autre. La place prise suit la page visible, par la marge du bas : changer la hauteur pendant le geste ferait revenir Chrome en arrière.
 for(const id of ['duo1','duo2']){
  const box=$(id),dots=document.createElement('div'),pages=[...box.children];dots.className='dots';dots.id='dots'+id.at(-1);box.before(dots);
  for(const p of pages){const b=document.createElement('button');b.setAttribute('aria-label',p.querySelector('h2').textContent);b.onclick=()=>box.scrollTo({left:p.offsetLeft-box.offsetLeft,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});dots.append(b)}
  const fit=()=>{
   const l=pages.filter(p=>!p.hidden),w=box.clientWidth;if(box.hidden!==!l.length)box.hidden=!l.length;dots.hidden=l.length<2;if(!l.length||!w)return;
   const at=Math.min(l.length-1,Math.max(0,box.scrollLeft/w)),i=Math.floor(at),h=l[i].offsetHeight,h2=(l[i+1]||l[i]).offsetHeight;
-  box.style.height=h+(h2-h)*(at-i)+'px';[...dots.children].forEach((b,k)=>b.setAttribute('aria-pressed',pages[k]===l[Math.round(at)]));
+  box.style.marginBottom=(at-i<.01?h:at-i>.99?h2:Math.max(h,h2))-box.offsetHeight+'px';[...dots.children].forEach((b,k)=>b.setAttribute('aria-pressed',pages[k]===l[Math.round(at)]));
  };
+ // Un glissement lent compte aussi : un cinquième de l'écran suffit (Chrome en demande la moitié).
+ {let from=0;box.addEventListener('touchstart',()=>{from=Math.round(box.scrollLeft/(box.clientWidth||1))*box.clientWidth},{passive:true});
+  box.addEventListener('touchend',()=>{const w=box.clientWidth,d=box.scrollLeft-from;if(w&&Math.abs(d)>w/5&&Math.abs(d)<w*.95)box.scrollTo({left:from+Math.sign(d)*w,behavior:'smooth'})},{passive:true})}
  box.addEventListener('scroll',fit,{passive:true});const o=new ResizeObserver(fit);for(const p of pages)o.observe(p);
  if(id==='duo2')new ResizeObserver(()=>{const W=$('cbox').clientWidth;if(W&&W!==chartW&&$('cbox').firstChild)drawChart()}).observe($('cbox')); // dessiné sans place, ou écran tourné
  new MutationObserver(fit).observe(box,{subtree:true,attributes:true,attributeFilter:['hidden']});
@@ -1686,7 +1689,7 @@ async function ask(action,data){
  let j,page='',n=0,ok=false;
  for(const wait of action==='envoyer'?[0]:[0,3000,8000]){
   if(wait)await new Promise(r=>setTimeout(r,wait));
-  let r,x;try{r=await fetch(get('gs-url'),{method:'POST',signal:patience(action==='envoyer'||action==='lire'?300:150),body:JSON.stringify({...data,action,code:get('gs-code')})});x=await r.text()}catch(e){throw e.name==='TimeoutError'?new Error('Google n’a pas répondu à temps'):e}n=r.status;
+  let r,x;try{r=await fetch(get('gs-url'),{method:'POST',signal:patience(action==='envoyer'||action==='lire'?300:150),body:JSON.stringify({...data,action,code:get('gs-code')})});x=await r.text()}catch(e){throw e.name==='TimeoutError'?new Error('Google n’a pas répondu à temps'):Object.assign(new Error('la connexion internet a coupé'),{cut:true})}n=r.status;
   try{j=JSON.parse(x);ok=true;break}catch(e){const d=new DOMParser().parseFromString(x,'text/html');d.querySelectorAll('script,style').forEach(e=>e.remove());page=(d.body?.textContent||d.title||'').replace(/\s+/g,' ').trim().slice(0,160)}
  }
  if(!ok)throw new Error('Google a répondu par une page d’erreur (« '+action+' », '+n+') : '+(page||'page vide'));
@@ -1896,8 +1899,8 @@ async function cleanOriginals(w,p){
  $('cleanstat').textContent=rest.length?done+' original'.replace(/al$/,done>1?'aux':'al')+' supprimé'+(done>1?'s':'')+'. Il reste : '+rest.join(' ; ')+'.':'';
  say(rest.length?many(done,'fichier')+' supprimé'+(done>1?'s':'')+' sur '+(n-gone)+'. Le détail est au-dessus de tes dossiers.':done+gone>1?(done+gone)+' originaux supprimés.':'Original supprimé.');
 }
-function cleanRow(w,p){
- const n=toClean(w,p).length,b=document.createElement('button'),s=document.createElement('span'),m=document.createElement('small');
+function cleanRow(w,p,n){
+ const b=document.createElement('button'),s=document.createElement('span'),m=document.createElement('small');
  b.className='set clean';s.textContent=n>1?'Supprimer les '+n+' originaux synchronisés':'Supprimer l’original synchronisé';m.textContent='Du dossier « '+dirName(w,p)+' ». Le lecteur et ton Drive '+(n>1?'les':'le')+' gardent.';s.append(m);b.append(s);
  b.onclick=async()=>{b.disabled=true;await cleanOriginals(w,p);b.disabled=false};return b;
 }
@@ -1967,8 +1970,10 @@ function drawWatch(){
  $('wadd').hidden=!window.showDirectoryPicker;$('wout').hidden=!window.showDirectoryPicker||!files.length;$('wno').hidden=!!window.showDirectoryPicker;
  $('wallow').hidden=!locked.length;$('hallow').hidden=!locked.length||Date.now()-(+get('scan-at')||0)<864e5; // sur l'accueil, un rappel par jour au plus
  if(!scanning)$('wstat').textContent='';drawTally();drawCounts();
+ const sent_=new Set(files.filter(t=>t.drive).map(t=>t.key));
  $('wlist').replaceChildren(...watch.flatMap(w=>{
-  const rows=Object.keys(w.dirs).sort().flatMap(p=>[dirRow(w,p,async v=>{w.dirs[p].on=v;await keepWatch(w);drawWatch();if(v)scan()}),...(script_()&&toClean(w,p).length?[cleanRow(w,p)]:[])]),p=document.createElement('p'),b=document.createElement('button'),n=document.createElement('span'),[safe,wait]=canDelete(w);
+  const n_=new Map();if(script_())for(const [at,k] of Object.entries(w.keys||{})){const p=at.slice(0,at.lastIndexOf('/'));if(w.dirs[p]?.on&&sent_.has(k))n_.set(p,(n_.get(p)||0)+1)} // originaux déjà copiés, comptés en un seul passage
+  const rows=Object.keys(w.dirs).sort().flatMap(p=>[dirRow(w,p,async v=>{w.dirs[p].on=v;await keepWatch(w);drawWatch();if(v)scan()}),...(n_.get(p)?[cleanRow(w,p,n_.get(p))]:[])]),p=document.createElement('p'),b=document.createElement('button'),n=document.createElement('span'),[safe,wait]=canDelete(w);
   p.className='hint';p.textContent=w.gone?'Dossier « '+w.name+' » introuvable : il a été déplacé ou supprimé.':!rows.length?'« '+w.name+' » : aucun fichier audio pour le moment.':!safe&&!wait?'':!script_()?many(safe+wait,'titre')+' gardés dans le lecteur, sur cet appareil seulement.':wait?many(wait,'titre')+' en attente de synchronisation : ne supprime pas encore les originaux.':'Tout est dans le lecteur et dans ton Drive ('+many(safe,'titre')+') : '+'tu peux supprimer les originaux.';
   b.className='set';n.textContent='Ne plus surveiller « '+w.name+' »';b.append(n);b.onclick=()=>{watch=watch.filter(x=>x!==w);locked=locked.filter(x=>x!==w);watchStore('readwrite').delete(w.id);drawWatch();say('Les titres déjà ajoutés restent dans le lecteur.')};
   return [...rows,p,b];
@@ -2093,7 +2098,9 @@ const infosOf=t=>({key:t.key,name:t.name,at:t.at||0,rev:t.rev,engraved:t.engrave
 const PART=3*1024*1024;
 const to64=blob=>new Promise((ok,ko)=>{const f=new FileReader();f.onload=()=>ok(f.result.slice(f.result.indexOf(',')+1));f.onerror=ko;f.readAsDataURL(blob)});
 const from64=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
-let part=0; // taille des morceaux envoyés : 3 Mo, ou 256 Ko si les gros envois sont refusés
+// Taille des morceaux envoyés : 3 Mo, ou 256 Ko si les gros envois sont refusés ou coupés deux fois de suite.
+// Après 5 fichiers passés en petits morceaux, on retente les gros (deux fois au plus) : une simple coupure ne ralentit plus tout.
+let part=0,cuts=0,smallOk=0,regrow=0;
 async function sendFile(t){
  const size=part||PART;
  const {file,rev,drive:old}=t,was=t.dirty;try{await file.slice(0,1024).arrayBuffer()}catch(e){throw Object.assign(new Error('fichier illisible sur cet appareil'),{unread:true})}
@@ -2103,10 +2110,10 @@ async function sendFile(t){
  for(let k=0;k<file.size;k+=size)try{id=(await ask('envoyer',{adresse,debut:k,total:file.size,morceau:await to64(file.slice(k,k+size))})).id}catch(e){
   // la réponse s'est perdue, mais le fichier est peut-être bien arrivé : on regarde avant de le renvoyer
   if(k+size>=file.size)id=(await ask('fichiers',{}).catch(()=>({fichiers:[]}))).fichiers.find(f=>!f.supprime&&f.id!==old&&f.infos.key===t.key&&(f.infos.rev||0)===(rev||0))?.id;
-  if(id)break;if(file.size>262144)part=262144;throw new Error(e.message+' [morceau de '+Math.ceil(Math.min(size,file.size-k)/1024)+' Ko]')}
+  if(id)break;if(file.size>262144&&(!e.cut||++cuts>1)){part=262144;smallOk=0}throw e.cut?e:new Error(e.message+' [morceau de '+Math.ceil(Math.min(size,file.size-k)/1024)+' Ko]')}
  if(!id)throw new Error('fichier mal envoyé');
  if(!files.includes(t)){await ask('supprimer',{id});return}
- done_=true;t.drive=id;t.dirty||=t.rev!==rev;await saveFile(t);if(old&&old!==id)await ask('supprimer',{id:old}).catch(()=>{});
+ done_=true;cuts=0;if(part&&file.size>part&&++smallOk>4&&regrow<2){part=smallOk=0;regrow++}t.drive=id;t.dirty||=t.rev!==rev;await saveFile(t);if(old&&old!==id)await ask('supprimer',{id:old}).catch(()=>{});
  }finally{if(!done_)t.dirty||=was}
 }
 const bytesOf=async f=>{const bits=[];for(let k=0;k<f.taille;k+=PART)bits.push(from64((await ask('lire',{id:f.id,debut:k})).morceau));const file=new File(bits,f.infos.name,{type:f.mime});if(file.size!==f.taille)throw new Error('fichier mal reçu');return file};
@@ -2131,9 +2138,12 @@ async function getFile(f){
 const onlyWifi=()=>get('sync-mobile')==='non'&&navigator.connection?.type==='cellular';
 $('syncnow').onclick=()=>{if(!navigator.onLine)return say('Pas d’internet.');say(syncBusy?'La synchronisation est déjà en cours.':'Synchronisation lancée.');syncAll();drawCounts()};
 $('mobile').checked=get('sync-mobile')!=='non';$('mobile').onchange=e=>{set('sync-mobile',e.target.checked?'oui':'non');if(e.target.checked)syncSoon()};
+// Pendant une longue synchronisation, les comptes suivent sans redessiner à chaque fichier.
+let followLater=0;const follow=()=>{if(!$('settings').hidden)followLater||=setTimeout(()=>{followLater=0;drawWatch()},1000)};
 async function syncFiles(){
- for(let l;(l=json('sync-suppr',[])).length;){try{await ask('supprimer',{id:l[0]})}catch(e){if(!/404/.test(e.message))throw e}set('sync-suppr',JSON.stringify(json('sync-suppr',[]).filter(x=>x!==l[0])))}
- const listed=(await ask('fichiers',{})).fichiers,remote=listed.filter(f=>f.infos.key),live_=new Map();
+ for(const id of json('sync-suppr',[])){try{await ask('supprimer',{id})}catch(e){if(e.cut||old_(e))throw e;if(!/404/.test(e.message))continue}set('sync-suppr',JSON.stringify(json('sync-suppr',[]).filter(x=>x!==id)))}
+ // suppression refusée par Drive : elle sera retentée, sans bloquer les envois ni faire revenir le titre
+ const listed=(await ask('fichiers',{})).fichiers,dying=new Set(json('sync-suppr',[])),remote=listed.filter(f=>f.infos.key&&!dying.has(f.id)),live_=new Map();
  // Même morceau deux fois dans le Drive (envoyé par les deux appareils en même temps) : tous gardent la même copie, l'autre part à la corbeille du Drive.
  const newer=(x,y)=>(x.infos.rev||0)-(y.infos.rev||0)||(x.infos.edit?.at||0)-(y.infos.edit?.at||0)||(x.infos.le||0)-(y.infos.le||0)||(x.id<y.id?1:-1),twice=[];
  for(const f of remote)if(!f.supprime){const k=f.infos.key,o=live_.get(k),win=!o||newer(f,o)>0;if(o)twice.push(win?o:f);if(win)live_.set(k,f)}
@@ -2191,8 +2201,8 @@ async function syncFiles(){
  try{
  await each(up,'Envoi',async t=>{
   try{await sendFile(t);unread.delete(t.key)}catch(e){if(e.unread)unread.set(t.key,1);throw e}
-  if(t.drive){driveKeys.add(tiny(t.key));keepDrive();if(++sent%20===0)await tell().catch(()=>{})}if(!$('settings').hidden)drawWatch()}); // le nombre en attente baisse à chaque envoi
- await each(down,'Réception',async f=>{const r=await getFile(f);if(++sent%20===0)await tell().catch(()=>{});if(!$('settings').hidden)drawCounts();return r});
+  if(t.drive){driveKeys.add(tiny(t.key));keepDrive();if(++sent%20===0)await tell().catch(()=>{})}follow()}); // le nombre en attente baisse à chaque envoi
+ await each(down,'Réception',async f=>{const r=await getFile(f);if(++sent%20===0)await tell().catch(()=>{});follow();return r});
  await each(late,'Mise à jour',f=>f());
  if(down.length){draw();measure()}
  }finally{await tell().catch(()=>{})} // même interrompu, les autres appareils voient le nouveau compte

@@ -212,7 +212,7 @@ h1{font-size:48px;margin-top:56px}#count{font-size:15px}
 /* à l'horizontale : pochette à gauche, commandes à droite */
 /* récap : évolution du top 5 */
 /* Récap : deux pages côte à côte. Vers la droite sur un titre, c'est toujours la file d'attente. */
-.duo{display:flex;align-items:flex-start;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;margin:0 -16px}.duo::-webkit-scrollbar{display:none}.duo[hidden]{display:none}
+.duo{display:flex;align-items:flex-start;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;margin:0 -16px;transition:margin-bottom .2s}.duo::-webkit-scrollbar{display:none}.duo[hidden]{display:none}
 .duo>section{flex:0 0 100%;min-width:0;box-sizing:border-box;padding:0 16px;scroll-snap-align:start;scroll-snap-stop:always}.duo>section[hidden]{display:none}
 .duo .rows li{touch-action:pan-y pan-right pinch-zoom}.duo>section:last-child .rows li{touch-action:pan-x pan-y pinch-zoom}
 .dots{display:flex;justify-content:center;margin:16px 0 -8px}.dots[hidden]{display:none}.dots button{width:24px;height:24px;display:grid;place-items:center}.dots button::before{content:'';width:6px;height:6px;border-radius:3px;background:var(--soft);opacity:.5;transition:width .2s}.dots button[aria-pressed=true]::before{width:18px;background:var(--rose);opacity:1}
