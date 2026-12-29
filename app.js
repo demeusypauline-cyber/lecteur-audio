@@ -1495,7 +1495,8 @@ const versions=x=>Object.keys(VERSION).filter(k=>VERSION[k].test(bare(x))).join(
 const core=x=>bare(x).replace(/[([{][^)\]}]*[)\]}]/g,' ').replace(/\b(feat|ft|featuring)\b.*$/,'').replace(/\b(official|officiel|clip|music video|lyrics?|video|audio|visuali[sz]er|hd|hq|4k|remaster(ed)?( \d{4})?)\b/g,' ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const people=x=>bare(x).split(/,|&|\/|;|\b(?:feat|ft|featuring|x|et|and|with|avec)\b\.?/).map(p=>p.replace(/[^\p{L}\p{N}]+/gu,' ').trim()).filter(p=>p.length>1);
 // Lectures possibles d'un nom : « Auteur - Titre » s'écrit dans les deux sens.
-function readings(t){
+const readings=t=>parts(t).reads??=reads_(t),versionOf=t=>parts(t).vers??=versions(t.name+' '+parts(t).title); // gardés tant que le titre ne change pas
+function reads_(t){
  const p={...parts(t)},bare_=x=>t.file?x.replace(/^\d{1,3}\s*[-._)]+\s*/,''):x,name=bare_(p.title);p.artist=bare_(p.artist);const l=[[name,p.artist]],m=name.match(/^(.+?)\s+[-–—|]\s+(.+)$/);
  if(t.file&&p.artist&&!t.tag?.title)l.push([p.artist,name]); // nom de fichier « Titre - Auteur »
  if(m)l.push([m[2],m[1]+', '+p.artist],[m[1],m[2]+', '+p.artist]);
@@ -1507,7 +1508,7 @@ function twins(){
  const by=new Map(),out=[],taken=new Set();
  for(const y of yt)for(const x of readings(y)){const l=by.get(x.k)||by.set(x.k,[]).get(x.k);l.push([y,x.who])}
  for(const t of files){
-  if(t.orig||!t.tag||t.dur===undefined)continue;const seen=new Map(),v=versions(t.name+' '+parts(t).title);
+  if(t.orig||!t.tag||t.dur===undefined)continue;const seen=new Map(),v=versionOf(t);
   for(const x of readings(t))for(const [y,who] of by.get(x.k)||[]){
    if(t.solo?.includes(y.id)||taken.has(y.id)||leadKey(t.key)===leadKey(y.key))continue;
    const gap=t.dur&&y.dur?Math.abs(t.dur-y.dur):null,ok=samePeople(x.who,who),like=versions(y.name)===v;
@@ -1524,7 +1525,7 @@ function twins(){
 function sameSets(){
  const by=new Map(),sets=[],free=t=>!t.solo?.length&&links[t.key]?.to!==''&&links[keyOf(t)]?.to!=='';
  for(const t of shown()){
-  if(!t.dur||t===cur||t.file&&!t.tag||!groupOf_(t).every(free))continue;const v=versions(t.name+' '+parts(t).title),rs=readings(t);let set_=null;
+  if(!t.dur||t===cur||t.file&&!t.tag||!groupOf_(t).every(free))continue;const v=versionOf(t),rs=readings(t);let set_=null;
   for(const x of rs)set_||=(by.get(x.k)||[]).find(g=>g.v===v&&Math.abs(g.dur-t.dur)<=3&&samePeople(x.who,g.who(x.k)));
   if(set_){set_.list.push(t);continue}
   const g={v,dur:t.dur,list:[t],who:k=>rs.filter(x=>x.k===k).flatMap(x=>x.who)};sets.push(g);
@@ -1535,14 +1536,14 @@ function sameSets(){
 const groupOf_=t=>[t,...(under.get(t.key)||[])]; // sans tout recalculer
 let pairing=false,doubts=[];
 async function pairUp(){
- if(pairing||!db)return;pairing=true;let done=0,last;
+ if(pairing||!db)return;pairing=true;let done=0,last;const rest=()=>new Promise(r=>setTimeout(r)); // par petits bouts : l'écran répond entre deux
  try{
-  for(const [t,y,sure] of twins())if(sure&&cur!==y&&cur!==t&&files.includes(t)&&!t.orig&&yt.includes(y)){last=t;await replaceBy(y,t.file,t);done++}
-  const sets=sameSets();for(const l of sets){last=await joinAll(l,true);done+=l.length-1}
+  await rest();  for(const [t,y,sure] of twins())if(sure&&cur!==y&&cur!==t&&files.includes(t)&&!t.orig&&yt.includes(y)){last=t;await replaceBy(y,t.file,t);done++}
+  await rest();const sets=sameSets();for(const l of sets){last=await joinAll(l,true);done+=l.length-1}
   if(sets.length){keepLinks();syncSoon()}
   if(done){draw();say(done>1?done+' titres identiques réunis.':'« '+parts(last).title+' » : titres identiques réunis.')}
  }finally{pairing=false}
- drawDoubts();
+ await rest();drawDoubts();
 }
 function drawDoubts(){
  doubts=twins().filter(x=>!x[2]);const n=doubts.length;
@@ -2288,7 +2289,7 @@ function drawQueue(){
  mark();
 }
 $('qopen').onclick=()=>{pastOn=false;show('fileq');$('fileq').firstElementChild.scrollTop=0;drawQueue()};
-$('qclear').onclick=()=>{upnext=[];drawQueue()};
+$('qclear').onclick=()=>{const l=upnext,n=l.length;upnext=[];drawQueue();say(many(n,'titre')+(n>1?' retirés':' retiré')+' de la file d’attente',()=>{upnext=l.concat(upnext).filter(t=>files.includes(t)||yt.includes(t));if(layers.includes('fileq'))drawQueue()})};
 async function share(t){
  if(!t?.id)return;
  const url='https://music.youtube.com/watch?v='+t.id;
