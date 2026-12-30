@@ -26,8 +26,8 @@ function show(id){
  const box=$(id).querySelector('[role=dialog]');if(box){box.from=document.activeElement;box.tabIndex=-1;box.scrollTop=0;box.focus({preventScroll:true})} // clavier et lecteur d'écran : on entre dans le menu
 }
 function lock(){
- {const over=layers.findLast(x=>x==='np'||x==='settings'||TABS.includes(x)||PAGES.includes(x))==='np';for(const e of [document.querySelector('main'),$('mini'),$('nav'),...[...TABS,...PAGES,'settings'].map($)])e.inert=over} // cachés derrière l'écran du morceau : le clavier n'y passe pas
- document.body.classList.toggle('lock',layers.length>0);document.body.classList.toggle('over',menuOpen()||layers.includes('np'));document.body.classList.toggle('menu',menuOpen());
+ {const over=layers.findLast(x=>x==='np'||x==='settings'||x==='jeu'||x==='jplay'||TABS.includes(x)||PAGES.includes(x)),full=over==='np'||over==='jplay';for(const e of [document.querySelector('main'),$('mini'),$('nav'),...[...TABS,...PAGES,'settings','jeu'].map($)])e.inert=full} // cachés derrière l'écran du morceau : le clavier n'y passe pas
+ document.body.classList.toggle('lock',layers.length>0);document.body.classList.toggle('over',menuOpen()||layers.includes('np')||layers.includes('jplay'));document.body.classList.toggle('menu',menuOpen());
  const tab=TABS.includes(layers[0])?layers[0]:'';
  for(const [id,k] of [['tlikes',''],['tlib','lib'],['trecap','recap']])tab===k?$(id).setAttribute('aria-current','page'):$(id).removeAttribute('aria-current');
 }
@@ -36,7 +36,7 @@ let closing=null;
 const back=()=>closing||=layers.length?new Promise(ok=>{const end=()=>{closing=closed=null;ok()};closed=end;history.back();setTimeout(()=>{if(closed===end)end()},1500)}):Promise.resolve().then(()=>{closing=null});
 addEventListener('popstate',e=>{
  const depth=+e.state||0;if(depth>layers.length)return history.go(layers.length-depth); // écran d'avant un rechargement, ou bouton « Avancer » : rien à montrer
- let back_;while(layers.length>depth){const id=layers.pop(),from=$(id).from||$(id).querySelector('[role=dialog]')?.from;$(id).hidden=true;back_=from}
+ let back_;while(layers.length>depth){const id=layers.pop(),from=$(id).from||$(id).querySelector('[role=dialog]')?.from;$(id).hidden=true;back_=from;if(id==='jplay')jStop()}
  lock();if(back_?.isConnected)back_.focus({preventScroll:true});ui();closed?.();
 });
 if(+history.state)history.go(-history.state); // page rechargée avec un écran ouvert
@@ -1367,6 +1367,7 @@ function fitTitle(){
 }
 // Clavier : espace, flèches (10 secondes), Échap, / pour chercher.
 document.addEventListener('keydown',e=>{
+ if(layers.includes('jplay'))return; // pendant le blind test, le clavier sert au jeu
  if(e.ctrlKey||e.metaKey||e.altKey)return;if(e.key==='Escape'&&layers.length){e.preventDefault();return void back()}
  if(/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))return;
  if(e.key===' '&&e.target.tagName!=='BUTTON'&&cur){e.preventDefault();toggle()}
@@ -1397,7 +1398,7 @@ swipe($('mini'));swipe($('stage'),true);
 const band=()=>{const top=parseFloat(getComputedStyle($('mix')).top),v=Math.max(0,Math.min(1,(scrollY-document.querySelector('main>.actions').offsetTop+top)/16+1)),s=$('stick');s.style.opacity=v;s.style.visibility=v?'visible':'hidden';s.querySelector('span').style.opacity=Math.max(0,v*3-2)};
 addEventListener('scroll',band,{passive:true});addEventListener('resize',band);
 $('np').onscroll=place;addEventListener('resize',place);{let w=innerWidth;addEventListener('resize',()=>{if(innerWidth!==w){w=innerWidth;if(layers.includes('recap')){drawRecap();mark()}}})}addEventListener('pagehide',savePos);
-if('mediaSession'in navigator)for(const [k,f] of Object.entries({play:()=>{if(!playing())toggle()},pause:()=>{if(playing()||loading())toggle()},previoustrack:prev,nexttrack:skip,seekbackward:()=>seek(time()-10),seekforward:()=>seek(time()+10),seekto:d=>seek(d.seekTime)}))try{navigator.mediaSession.setActionHandler(k,f)}catch(e){}
+if('mediaSession'in navigator)for(const [k,f] of Object.entries({play:()=>{if(!playing())toggle()},pause:()=>{if(playing()||loading())toggle()},previoustrack:prev,nexttrack:skip,seekbackward:()=>seek(time()-10),seekforward:()=>seek(time()+10),seekto:d=>seek(d.seekTime)}))try{navigator.mediaSession.setActionHandler(k,d=>{if(!layers.includes('jplay'))f(d)})}catch(e){}
 
 // ---------- fichiers du téléphone ----------
 const store=m=>db.transaction('t',m).objectStore('t');
@@ -2201,13 +2202,14 @@ function why_(l){
 async function syncStats(){
  saveplays();const key=toShared(),noms={},m={},round=(k,v)=>typeof v==='number'?Math.round(v):v;
  for(const k in playNames)noms[key(k)]=playNames[k];for(const k in mult)m[key(k)]=mult[k];
- const data={v:1,liens:links,artistes:merged,genres,listes:playlists,recents:recents.slice(0,60),nom:deviceName,attente:waiting(),ici:stored(),tous:owned(),plays:JSON.parse(JSON.stringify(pack(addPlays({},plays,key)),round)),noms,mult:m},text=JSON.stringify(data);
+ const data={v:1,liens:links,artistes:merged,genres,listes:playlists,recents:recents.slice(0,60),nom:deviceName,attente:waiting(),ici:stored(),tous:owned(),jeu:typeof jeuShare==='function'?jeuShare():undefined,plays:JSON.parse(JSON.stringify(pack(addPlays({},plays,key)),round)),noms,mult:m},text=JSON.stringify(data);
  const r=await ask('synchro',{appareil:device,vus:Object.fromEntries(Object.entries(others).map(([id,x])=>[id,x.version])),...(text!==sentStats&&{donnees:{...data,le:Date.now()}})});
  sentStats=text;
  const done=json('sync-mult',{}),local=toLocal();let fresh=false,joinedNow=false;
  for(const a of r.autres){
   if(!a.donnees)continue;fresh=true;
   others[a.id]={version:a.version,nom:a.donnees.nom,plays:unpack(a.donnees.plays),attente:a.donnees.attente,ici:a.donnees.ici,tous:a.donnees.tous,le:a.donnees.le,recents:a.donnees.recents};
+  if(typeof jeuJoin==='function')jeuJoin(a.donnees.jeu);
   let who_=false;for(const [k,x] of Object.entries(a.donnees.artistes||{}))if(!merged[k]||later_(x,merged[k])){merged[k]=x;who_=true}
   const list_=joinLists(a.donnees.listes);
   if(list_)set('playlists',JSON.stringify(playlists));
