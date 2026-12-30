@@ -805,13 +805,13 @@ function moved_(hist,k,r){
  if(!n){e.textContent='=';e.setAttribute('aria-label','même place');return e}
  e.classList.toggle('up',n>0);e.innerHTML='<svg aria-hidden="true"><use href="#i-'+(n>0?'up':'fall')+'"/></svg>';e.append(Math.abs(n));e.setAttribute('aria-label',(n>0?'monte de ':'descend de ')+Math.abs(n));return e;
 }
-// Deux pages côte à côte : on glisse de l'une à l'autre. La place prise est toujours celle de la plus grande : rien ne bouge en hauteur (choix de Pauline).
+// Pages côte à côte (titres, artistes, albums ; moment, évolution) : on glisse de l'une à l'autre. La place prise est toujours celle de la plus grande : rien ne bouge en hauteur (choix de Pauline).
 for(const id of ['duo1','duo2']){
  const box=$(id),dots=document.createElement('div'),pages=[...box.children];dots.className='dots';dots.id='dots'+id.at(-1);box.after(dots);
  for(const p of pages){const b=document.createElement('button');b.setAttribute('aria-label',p.querySelector('h2').textContent);b.onclick=()=>box.scrollTo({left:p.offsetLeft-box.offsetLeft,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});dots.append(b)}
  const fit=()=>{
   const l=pages.filter(p=>!p.hidden),w=box.clientWidth;if(box.hidden!==!l.length)box.hidden=!l.length;dots.hidden=l.length<2;if(!l.length||!w)return;
-  const at=Math.min(l.length-1,Math.max(0,box.scrollLeft/w));[...dots.children].forEach((b,k)=>b.setAttribute('aria-pressed',pages[k]===l[Math.round(at)]));
+  const at=Math.min(l.length-1,Math.max(0,box.scrollLeft/w));[...dots.children].forEach((b,k)=>{b.hidden=pages[k].hidden;b.setAttribute('aria-pressed',pages[k]===l[Math.round(at)])});
  };
  // Un glissement lent compte aussi : un cinquième de l'écran suffit (Chrome en demande la moitié).
  {let from=0;box.addEventListener('touchstart',()=>{from=Math.round(box.scrollLeft/(box.clientWidth||1))*box.clientWidth},{passive:true});
