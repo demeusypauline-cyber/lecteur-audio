@@ -181,7 +181,7 @@ body.vid #settings{padding-bottom:calc(104px + var(--nav) + var(--safe))}
 .set input[type=checkbox]::after{content:'';position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
 .set input[type=checkbox]:checked{background:var(--rose)}.set input[type=checkbox]:checked::after{left:23px}
 .set select{background:none;border:0;color:var(--soft);min-height:48px}
-.set select option{background:var(--card);color:#fff}
+.set select option,#asel option{background:var(--card);color:#fff}
 .field{display:flex;gap:12px;align-items:center;margin:4px 0}
 .field input{flex:1;min-width:0;height:48px;padding:0 12px;border:0;border-radius:4px;background:var(--high)}
 .field button{min-height:48px;padding:0 4px;font-weight:700}
@@ -212,8 +212,13 @@ h1{font-size:48px;margin-top:56px}#count{font-size:15px}
 /* à l'horizontale : pochette à gauche, commandes à droite */
 /* récap : évolution du top 5 */
 /* Récap : deux pages côte à côte. Vers la droite sur un titre, c'est toujours la file d'attente. */
-.duo{display:flex;align-items:flex-start;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;margin:0 -16px;transition:margin-bottom .2s}.duo::-webkit-scrollbar{display:none}.duo[hidden]{display:none}
+.duo{display:flex;align-items:flex-start;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain;margin:0 -16px}.duo::-webkit-scrollbar{display:none}.duo[hidden]{display:none}
 .duo>section{flex:0 0 100%;min-width:0;box-sizing:border-box;padding:0 16px;scroll-snap-align:start;scroll-snap-stop:always}.duo>section[hidden]{display:none}
+/* Même hauteur de titre d'une page à l'autre : rien ne bouge en glissant. */
+.duo>section>h2,.duo .rtop{min-height:56px;margin:20px 0 4px;display:flex;align-items:center}.duo .rtop h2{margin:0}
+#agenre{display:inline-flex;align-items:center;color:var(--soft);font-size:13px}#asel{min-height:48px;max-width:190px;padding:0 4px;background:none;border:0;color:var(--ink);font-weight:600;text-overflow:ellipsis}
+/* Genres : la barre montre la part de l'écoute */
+#rgenres .gbar{display:block;height:4px;margin-top:6px;border-radius:2px;background:#ffffff1f;overflow:hidden}#rgenres .gbar i{display:block;height:100%;border-radius:2px;background:var(--rose)}#rgenres li{height:auto;min-height:72px}
 .duo .rows li{touch-action:pan-y pan-right pinch-zoom}.duo>section:last-child .rows li{touch-action:pan-x pan-y pinch-zoom}
 .dots{display:flex;justify-content:center;margin:16px 0 -8px}.dots[hidden]{display:none}.dots button{width:24px;height:24px;display:grid;place-items:center}.dots button::before{content:'';width:6px;height:6px;border-radius:3px;background:var(--soft);opacity:.5;transition:width .2s}.dots button[aria-pressed=true]::before{width:18px;background:var(--rose);opacity:1}
 #cbox{position:relative;touch-action:pan-y pan-left;user-select:none;-webkit-user-select:none}#cbox svg{display:block;overflow:visible}

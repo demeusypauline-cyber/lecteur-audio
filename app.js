@@ -428,7 +428,7 @@ function drawRank(){
  $('lempty').children[1].textContent=q?'Vérifie l’orthographe.':'Il se remplit tout seul quand tu écoutes ou passes des titres.';
 }
 function drawPage(kind){
- const p=$(kind),g=groups(kind).find(g=>g.key===pageKey[kind])||{list:[],name:p.querySelector('h1').textContent,artist:''},say_=p.querySelector('.hint'),by=p.querySelector('.byart'),cards=p.querySelector('section:not(#afav)');
+ const p=$(kind),g=oneGroup(kind,pageKey[kind])||{list:[],name:p.querySelector('h1').textContent,artist:''},say_=p.querySelector('.hint'),by=p.querySelector('.byart'),cards=p.querySelector('section:not(#afav)');
  p.querySelector('h1').textContent=g.name;
  if(kind==='album'){readDiscs(g.list).then(y=>{if(y&&layers.includes('album'))drawPages()}).catch(()=>{});g.list=inOrder(g.list)}
  if(g.list.length||kind==='plist')cover({...g,kind},p.querySelector('.hart')).classList.add('hart');p.querySelector('.pdots').hidden=!g.list.length;p.querySelector('.pdots').onclick=()=>groupSheet({kind,key:g.key});
@@ -440,6 +440,7 @@ function drawPage(kind){
  paint(p.querySelector(kind==='artist'?'.arows':'.rows'),g.list,t=>row(t,g.list,g.name,id));
  p.querySelector('.pgo').onclick=()=>{if(cur&&queueId===id)return toggle();if(g.list.length)start(g.list,g.name,id)};
  if(kind==='plist'){$('pedit').hidden=$('pfill').hidden=!playlists[g.key];$('pvoid').hidden=g.list.length>0||!playlists[g.key];p.querySelector('.pgo').hidden=p.querySelector('.pshuf').hidden=!g.list.length;return}
+ if(kind==='artist')drawGenrePick(g.key);
  if(kind==='artist')p.querySelector('.pmerge').onclick=()=>openArt(g.name);
  p.querySelector('.pyt').onclick=()=>goMusic('music.youtube.com/search?q='+encodeURIComponent(kind==='album'?g.name+' '+g.artist:g.name));
  const al=kind==='artist'?groups('album').filter(x=>x.list.some(t=>artistKeys(t).includes(g.key))):[];
@@ -721,7 +722,8 @@ function liveRank(){
 }
 let liveSig='';
 const moment_=()=>{const by=new Set(files.concat(yt).map(t=>t.key));return liveRank().filter(([k])=>by.has(k))};
-let chartFive=null,chartW=0; // largeur pour laquelle le graphique est dessiné
+let chartFive=null,chartW=0,chartH=0; // taille pour laquelle le graphique est dessiné
+const chartRoom=()=>Math.round(Math.min(430,Math.max(250,$('rlive').offsetHeight-330))); // il profite de la hauteur de la liste voisine, en gardant la place du détail affiché quand on le touche
 function drawLive(){steady(drawLive_)}
 function drawLive_(){
  if(past){$('rlive').hidden=$('rchart').hidden=true;return}
@@ -747,7 +749,7 @@ function drawChart(){
  if(!keys.includes(chartPick))chartPick='';
  // Hauteur = temps écouté sur 7 jours. Repères ronds : 3 à 5 lignes selon le plus grand temps.
  const val=(h,k)=>(h.score[k]||0)/60,most=Math.max(1,...hist.flatMap(h=>keys.map(k=>val(h,k)))),step=[1,2,5,10,15,30,60,120,180,300,600,1200,3000,6000].find(m=>most/m<=4)||most,top_=Math.ceil(most/step)*step;
- const PIC=36,GAP=42,Y0=20,Y1=250,W=box.clientWidth,lab=Math.min(200,Math.round(W*.3)),x0=52,xp=W-lab-PIC/2-8,x1=xp-PIC/2-14,H=Y1+38;
+ const PIC=36,GAP=42,Y0=20,Y1=chartH=chartRoom(),W=box.clientWidth,lab=Math.min(200,Math.round(W*.3)),x0=52,xp=W-lab-PIC/2-8,x1=xp-PIC/2-14,H=Y1+38;
  const x=i=>hist.length>1?x0+6+(x1-x0-6)*i/(hist.length-1):x1,y=m=>Y1-(Y1-Y0)*m/top_,clock=m=>m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+String(m%60).padStart(2,'0'):'');
  // Photos à la hauteur de leur point ; trop proches, elles s'écartent juste assez pour rester lisibles.
  const at_=keys.map(k=>y(val(end,k)));for(let i=1;i<at_.length;i++)at_[i]=Math.max(at_[i],at_[i-1]+GAP);
@@ -786,24 +788,81 @@ function moved_(hist,k,r){
  if(!n){e.textContent='=';e.setAttribute('aria-label','même place');return e}
  e.classList.toggle('up',n>0);e.innerHTML='<svg aria-hidden="true"><use href="#i-'+(n>0?'up':'fall')+'"/></svg>';e.append(Math.abs(n));e.setAttribute('aria-label',(n>0?'monte de ':'descend de ')+Math.abs(n));return e;
 }
-// Deux pages côte à côte : on glisse de l'une à l'autre. La place prise suit la page visible, par la marge du bas : changer la hauteur pendant le geste ferait revenir Chrome en arrière.
+// Deux pages côte à côte : on glisse de l'une à l'autre. La place prise est toujours celle de la plus grande : rien ne bouge en hauteur (choix de Pauline).
 for(const id of ['duo1','duo2']){
  const box=$(id),dots=document.createElement('div'),pages=[...box.children];dots.className='dots';dots.id='dots'+id.at(-1);box.before(dots);
  for(const p of pages){const b=document.createElement('button');b.setAttribute('aria-label',p.querySelector('h2').textContent);b.onclick=()=>box.scrollTo({left:p.offsetLeft-box.offsetLeft,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});dots.append(b)}
  const fit=()=>{
   const l=pages.filter(p=>!p.hidden),w=box.clientWidth;if(box.hidden!==!l.length)box.hidden=!l.length;dots.hidden=l.length<2;if(!l.length||!w)return;
-  const at=Math.min(l.length-1,Math.max(0,box.scrollLeft/w)),i=Math.floor(at),h=l[i].offsetHeight,h2=(l[i+1]||l[i]).offsetHeight;
-  box.style.marginBottom=(at-i<.01?h:at-i>.99?h2:Math.max(h,h2))-box.offsetHeight+'px';[...dots.children].forEach((b,k)=>b.setAttribute('aria-pressed',pages[k]===l[Math.round(at)]));
+  const at=Math.min(l.length-1,Math.max(0,box.scrollLeft/w));[...dots.children].forEach((b,k)=>b.setAttribute('aria-pressed',pages[k]===l[Math.round(at)]));
  };
  // Un glissement lent compte aussi : un cinquième de l'écran suffit (Chrome en demande la moitié).
  {let from=0;box.addEventListener('touchstart',()=>{from=Math.round(box.scrollLeft/(box.clientWidth||1))*box.clientWidth},{passive:true});
   box.addEventListener('touchend',()=>{const w=box.clientWidth,d=box.scrollLeft-from;if(w&&Math.abs(d)>w/5&&Math.abs(d)<w*.95)box.scrollTo({left:from+Math.sign(d)*w,behavior:'smooth'})},{passive:true})}
  box.addEventListener('scroll',fit,{passive:true});const o=new ResizeObserver(fit);for(const p of pages)o.observe(p);
- if(id==='duo2')new ResizeObserver(()=>{const W=$('cbox').clientWidth;if(W&&W!==chartW&&$('cbox').firstChild)drawChart()}).observe($('cbox')); // dessiné sans place, ou écran tourné
+ if(id==='duo2'){const o=new ResizeObserver(()=>{const W=$('cbox').clientWidth;if(W&&(W!==chartW||chartH!==chartRoom())&&$('cbox').firstChild)drawChart()});o.observe($('cbox'));o.observe($('rlive'))} // dessiné sans place, écran tourné ou liste voisine changée
  new MutationObserver(fit).observe(box,{subtree:true,attributes:true,attributeFilter:['hidden']});
 }
 // Tablette : listes en deux colonnes, la première moitié à gauche.
-function halves(){for(const id of ['rsongs','rartists','ralbums','rlives']){$(id).style.setProperty('--n',Math.max(1,Math.ceil($(id).children.length/2)))}}
+function halves(){for(const id of ['rsongs','rartists','rgenres','ralbums','rlives']){$(id).style.setProperty('--n',Math.max(1,Math.ceil($(id).children.length/2)))}}
+// ---------- genres préférés ----------
+// Le genre d'un titre est celui de son artiste dans MusicBrainz (base libre, sans compte). Sinon, celui écrit dans le MP3. Jamais deviné.
+// genres : {artiste: [genre, jour de la réponse (0 : choisi à la main), moment du dernier choix à la main]} ; genre vide : pas trouvé, redemandé un mois après.
+let genres=json('genres',{}),genreBusy=false,genreWait=0;
+const FAMILIES=[['K-pop et J-pop',/\b[kjc]-?pop|\bj-?rock/],['Musique de film',/soundtrack|\bscore|film|cinema|bande originale|\bbof?\b|video game|jeu video|anime|musical/],['Latino',/reggaeton|latin|salsa|bachata|cumbia|samba|bossa|urbano|\bmpb\b|merengue|flamenco|tango/],
+ ['Classique',/classi(cal|que)|orchest|baroque|opera|symphon|chamber/],['Métal',/metal|deathcore|djent/],['Rap',/hip.?hop|\brap|\btrap\b|\bdrill|grime|boom bap|frapcore/],['Chanson et variété',/chanson|variete/],['Reggae et dancehall',/reggae|dancehall|\bska\b|\bdub\b|ragga/],
+ ['Afro et zouk',/afro|amapiano|coupe.decale|highlife|kuduro|zouk|kompa|ndombolo|soukous|zouglou|mbalax/],['R&B et soul',/r ?(&|n|and) ?b\b|rhythm and blues|soul|motown|gospel/],['Rock',/rock|punk|grunge|new wave|shoegaze|\bemo\b/],['Pop',/pop/],['Rock',/^(indie|alternative|alternatif)$/],['Funk et disco',/funk|disco/],
+ ['Électro',/electro|house|techno|trance|\bedm\b|dubstep|drum (and|n|&) bass|jungle|ambient|synthwave|hardstyle|garage|trip.?hop|eurodance|dance|future bass|\bidm\b|breakbeat|lo-?fi/],['Jazz et blues',/jazz|blues|swing|bebop/],['Country et folk',/country|folk|bluegrass|americana|celtic/],['Musiques du monde',/\brai\b|arab|orient|world|monde|bollywood|gnawa|chaabi/],['Humour',/comedy|humou?r|parod/]];
+const familyOf=x=>FAMILIES.find(([,r])=>r.test(plain(x)))?.[0]||'';
+function mainGenre(tags){ // le genre qui a reçu le plus de votes ; un vote nul ne compte que s'il n'y a rien d'autre
+ const m={};for(const {name,count} of tags||[]){const f=familyOf(name);if(f)m[f]=(m[f]||0)+Math.max(count,.01)*(f==='Chanson et variété'?3:1)} // « chanson française » est rare et précis : il compte triple
+ return Object.entries(m).sort((x,y)=>y[1]-x[1])[0]?.[0]||'';
+}
+const firstOf=n=>n.split(/\s*(?:,|&|\+|\/)\s*|\s+(?:x|et|and)\s+/i)[0].trim(); // « A & B » inconnu : on demande A
+const fileGenre=t=>{const f=fileIn(t);return f?'f:'+tiny(f.key):''};
+function genreOf(t){for(const n of artistsOf(t)){const g=genres[slug(n)]?.[0];if(g)return g}return genres[fileGenre(t)]?.[0]||''}
+const oneGroup=(kind,key)=>kind==='plist'&&key.startsWith('genre:')?genreGroup(key):groups(kind).find(g=>g.key===key);
+const genreGroup=key=>({key,kind:'plist',auto:true,name:key.slice(6),artist:'',list:newest(shown()).filter(t=>genreOf(t)===key.slice(6))});
+const newerGenre=(x,m)=>!m||(x[2]||0)>(m[2]||0)||(x[2]||0)===(m[2]||0)&&(!!x[0]>!!m[0]||!!x[0]===!!m[0]&&(x[1]>m[1]||x[1]===m[1]&&x[0]>m[0])); // le dernier choix à la main l'emporte
+$('asel').append(...['',...new Set(FAMILIES.map(x=>x[0]))].sort((x,y)=>x.localeCompare(y,'fr')).map(g=>new Option(g||'Automatique',g)));
+function drawGenrePick(key){const x=genres[key],auto=!x?.[0]||!!x[1];$('asel').value=auto?'':x[0];$('asel').options[0].text=!auto?'Automatique':x?.[0]?x[0]+' (automatique)':'Non trouvé';
+ $('asel').onchange=e=>{genres[key]=[e.target.value,0,Date.now()];set('genres',JSON.stringify(genres));genreWait=0;findGenres();drawPages();syncSoon()}}
+let genreAgain=null,genreSig=''; // pendant la recherche, seule cette partie est redessinée, et seulement si elle change : un geste en cours n'est pas coupé
+function drawGenres(songs,item){
+ genreAgain=()=>drawGenres(songs,item);
+ const m=new Map();let all_=0,known=0;
+ for(const s of songs){all_+=s.sec;const g=genreOf(s.t);if(!g)continue;known+=s.sec;const x=m.get(g)||m.set(g,{g,sec:0,who:new Map()}).get(g),n=mainArtist(s.t);x.sec+=s.sec;const w=x.who.get(n)||x.who.set(n,{sec:0,t:s.t}).get(n);w.sec+=s.sec}
+ const l=[...m.values()].sort((x,y)=>y.sec-x.sec).slice(0,10),part=x=>{const n=Math.round(x*100);return n<1?'moins de 1 %':n+' %'};
+ $('rgenh').textContent=!known?!navigator.onLine?'Les genres seront cherchés au retour d’internet.':genreBusy||!genreWait?'Recherche du genre de tes artistes…':'Aucun genre trouvé pour le moment. Nouvel essai tout seul plus tard.':(genreBusy?'Recherche en cours… ':'')+(known/all_>.995?'':'Genre connu pour '+Math.min(99,Math.round(known/all_*100))+' % de ton écoute. ')+'Touche un genre pour voir ses titres. Source : MusicBrainz.';
+ const sig=l.map(x=>x.g+x.sec+[...x.who.keys()]).join()+known;if(sig===genreSig&&$('rgenres').children.length===l.length)return;genreSig=sig;
+ $('rgenres').replaceChildren(...l.map(x=>{const who=[...x.who].filter(([n])=>n).sort((a,b)=>b[1].sec-a[1].sec),li=item(who[0]?.[1].t||songs[0].t,x.g,[part(x.sec/known),spent(x.sec),who.slice(0,2).map(([n])=>n).join(', ')].filter(Boolean).join(' • '),()=>openPage('plist','genre:'+x.g)),b=document.createElement('span'),i=document.createElement('i');
+  b.className='gbar';i.style.width=Math.max(1,x.sec/known*100)+'%';b.append(i);li.querySelector('.lbl').append(b);return li}));
+}
+// Demande les genres manquants, dix artistes à la fois, les plus écoutés d'abord. MusicBrainz souvent occupé : on attend, puis on réessaie plus tard.
+async function findGenres(){
+ if(genreBusy||!navigator.onLine||Date.now()<genreWait)return;
+ const today=dayNo(dayOf(new Date())),old=k=>!genres[k]||!genres[k][0]&&today-genres[k][1]>30,sec={};
+ for(const M of Object.values(allPlays()))for(const k in M.t)sec[k]=(sec[k]||0)+M.t[k][1];
+ const want=new Map(),lib=shown().sort((x,y)=>(sec[y.key]||0)-(sec[x.key]||0));for(const t of lib)for(const n of artistsOf(t))if(old(slug(n))&&!/^(unknown|inconnu|artiste inconnu|unknown artist|various artists|divers)$/i.test(n))want.set(slug(n),n);
+ let changed=false,touched=want.size>0,miss=0;genreBusy=true;const wait=n=>new Promise(r=>setTimeout(r,n)),left=[...want],alone=[];
+ const redraw=()=>{set('genres',JSON.stringify(genres));if(layers.includes('recap')&&!document.hidden){genreAgain?.();halves()}};
+ try{
+  while(left.length||alone.length){
+   const some=left.length?left.splice(0,10):[alone.shift()],names=[...new Set(some.flatMap(([,n])=>[n,firstOf(n)]).filter(Boolean))].map(n=>'"'+n.replace(/["\\]/g,' ')+'"').join(' OR ');let d;
+   try{const r=await fetch('https://musicbrainz.org/ws/2/artist?fmt=json&limit=100&query='+encodeURIComponent('artist:('+names+') OR alias:('+names+')'),{signal:AbortSignal.timeout(20000)});if(!r.ok)throw 0;d=await r.json();miss=0}
+   catch(e){if(++miss>7||!navigator.onLine){genreWait=Date.now()+6e5;break}left.length||some.length>1?left.unshift(...some):alone.unshift(...some);await wait(1500*miss);continue}
+   const by=n=>{const k=slug_(n),l=d.artists||[],same=l.filter(a=>slug_(a.name)===k),other=l.filter(a=>a.aliases?.some(x=>slug_(x.name)===k));for(const a of [...same,...other]){const g=mainGenre(a.tags);if(g)return g}return same.length?'':null};
+   for(const [k,n] of some){const r=[by(n),by(firstOf(n))],g=r[0]||r[1];if(!g&&r.includes(null)&&some.length>1&&d.count>100){alone.push([k,n]);continue}genres[k]=[g||'',today,...(genres[k]?.[2]?[genres[k][2]]:[])];if(g)changed=true}
+   redraw();await wait(1500);
+  }
+  // Artiste inconnu : le genre écrit dans le MP3, s'il y en a un.
+  for(const t of lib){const k=fileGenre(t);if(!k||genres[k]||!(sec[t.key]>=30)||artistsOf(t).some(n=>genres[slug(n)]?.[0])||artistsOf(t).some(n=>want.has(slug(n))&&!genres[slug(n)]))continue;touched=true;
+   await (tagLib||=script('jsmediatags.min.js'));const g=await new Promise(ok=>{setTimeout(ok,8000);try{jsmediatags.read(fileIn(t).file,{onSuccess:x=>ok(x.tags.genre),onError:()=>ok()})}catch(e){ok()}});
+   genres[k]=[typeof g==='string'?familyOf(g):'',today];if(genres[k][0])changed=true}
+ }catch(e){genreWait=Date.now()+6e5}
+ genreBusy=false;genreWait=Math.max(genreWait,Date.now()+6e4);if(touched){redraw();if(layers.at(-1)!=='recap')drawPages()}else if(layers.includes('recap'))genreAgain?.();if(changed)syncSoon();
+}
+setTimeout(()=>findGenres(),20000);
 // ---------- récap en image (format des stories), à partager ou à enregistrer ----------
 let recapNow=null,recapFile=null;
 async function recapImage(r){
@@ -835,7 +894,7 @@ let past=''; // mois (2026-12) ou année (2026) passés, choisis avec les flèch
 const periods=()=>{const n=span==='year'?4:7,l=new Set([monthOf(new Date()).slice(0,n)]);for(const [m,M] of Object.entries(allPlays()))if(Object.values(M.t).some(x=>x[1]>=30))l.add(m.slice(0,n));return [...l].sort()};
 const periodName=x=>x.length===4?x:(m=>m[0].toUpperCase()+m.slice(1))(new Date(x+'-15T12:00').toLocaleDateString('fr',{month:'long',year:'numeric'}));
 for(const [id,d] of [['rold',-1],['rnew',1]])$(id).onclick=()=>{const l=periods(),i=l.indexOf(past||l.at(-1))+d;if(!l[i])return;past=i===l.length-1?'':l[i];drawRecap();mark()};
-function drawRecap(){steady(drawRecap_)}
+function drawRecap(){steady(drawRecap_);findGenres()}
 function drawRecap_(){
  for(const b of $('recap').querySelectorAll('.chips button'))b.setAttribute('aria-pressed',b.dataset.span===span);
  const now=span==='all'?'':past||monthOf(new Date()).slice(0,span==='year'?4:7),sum={},hours=Array(24).fill(0),inSpan=m=>m.startsWith(now),days=new Set(),plist_=now?periods():[];
@@ -870,6 +929,7 @@ function drawRecap_(){
   const hist=past?[]:history_(sum,inSpan);
   $('rsongs').replaceChildren(...songs.slice(0,10).map((s,i)=>{const li=item(s.t,parts(s.t).title,[parts(s.t).artist,spent(s.sec)].filter(Boolean).join(' • '),s.t.gone?null:()=>{setQueue(best,name);load(s.t,true)});li.dataset.key=s.t.key;if(!s.t.gone)li.track=s.t;const m=moved_(hist,s.t.key,i+1);if(m)li.append(m);return li}));
   $('rartists').replaceChildren(...artists.slice(0,10).map(g=>item(g.t,g.name,spent(g.sec),()=>openPage('artist',g.k),true)));
+  drawGenres(songs,item);
   $('ralb').hidden=!albums.length;
   $('ralbums').replaceChildren(...albums.slice(0,10).map(g=>item(g.t,albumOf(g.t),parts(g.t).artist+' • '+spent(g.sec),()=>openPage('album',g.k))));
  }
@@ -2075,7 +2135,7 @@ function why_(l){
 async function syncStats(){
  saveplays();const key=toShared(),noms={},m={},round=(k,v)=>typeof v==='number'?Math.round(v):v;
  for(const k in playNames)noms[key(k)]=playNames[k];for(const k in mult)m[key(k)]=mult[k];
- const data={v:1,liens:links,artistes:merged,listes:playlists,recents:recents.slice(0,60),nom:deviceName,attente:waiting(),ici:stored(),tous:owned(),plays:JSON.parse(JSON.stringify(pack(addPlays({},plays,key)),round)),noms,mult:m},text=JSON.stringify(data);
+ const data={v:1,liens:links,artistes:merged,genres,listes:playlists,recents:recents.slice(0,60),nom:deviceName,attente:waiting(),ici:stored(),tous:owned(),plays:JSON.parse(JSON.stringify(pack(addPlays({},plays,key)),round)),noms,mult:m},text=JSON.stringify(data);
  const r=await ask('synchro',{appareil:device,vus:Object.fromEntries(Object.entries(others).map(([id,x])=>[id,x.version])),...(text!==sentStats&&{donnees:{...data,le:Date.now()}})});
  sentStats=text;
  const done=json('sync-mult',{}),local=toLocal();let fresh=false,joinedNow=false;
@@ -2085,6 +2145,8 @@ async function syncStats(){
   let who_=false;for(const [k,x] of Object.entries(a.donnees.artistes||{}))if(!merged[k]||later_(x,merged[k])){merged[k]=x;who_=true}
   const list_=joinLists(a.donnees.listes);
   if(list_)set('playlists',JSON.stringify(playlists));
+  for(const [k,x] of Object.entries(a.donnees.genres||{})){if(newerGenre(x,genres[k])){genres[k]=x;who_=true}}
+  if(who_)set('genres',JSON.stringify(genres));
   if(who_){set('artistes',JSON.stringify(merged));know=null}
   if(who_||list_)draw();
   for(const [k,x] of Object.entries(a.donnees.liens||{}))if(!links[k]||later_(x,links[k])){links[k]=x;joinedNow=true} // le geste le plus récent gagne
@@ -2467,7 +2529,7 @@ $('splay').onclick=async()=>{await back();addTo([picked],parts(picked).title)};
 // Options d'un album, d'un artiste ou d'une playlist entière.
 let pickedG=null;
 function groupSheet({kind,key}){
- const g=groups(kind).find(x=>x.key===key);if(!g?.list.length)return;if(kind==='album')g.list=inOrder(g.list);pickedG=g;
+ const g=oneGroup(kind,key);if(!g?.list.length)return;if(kind==='album')g.list=inOrder(g.list);pickedG=g;
  cover(g,$('gart'));$('gname').textContent=g.name;$('gby').textContent=[g.artist,many(g.list.length,'titre')].filter(Boolean).join(' • ');$('gartist').hidden=kind!=='album';show('gsheet');
 }
 $('gplay').onclick=async()=>{const g=pickedG;await back();if(!on('shuf'))flag('shuf',true);start(g.list,g.name,g.kind+':'+g.key)};
