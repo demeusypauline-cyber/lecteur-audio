@@ -26,7 +26,7 @@ function show(id){
  const box=$(id).querySelector('[role=dialog]');if(box){box.from=document.activeElement;box.tabIndex=-1;box.scrollTop=0;box.focus({preventScroll:true})} // clavier et lecteur d'écran : on entre dans le menu
 }
 function lock(){
- {const over=layers.findLast(x=>x==='np'||x==='settings'||x==='jeu'||x==='jplay'||TABS.includes(x)||PAGES.includes(x)),full=over==='np'||over==='jplay';for(const e of [document.querySelector('main'),$('mini'),$('nav'),...[...TABS,...PAGES,'settings','jeu'].map($)])e.inert=full} // cachés derrière l'écran du morceau : le clavier n'y passe pas
+ {const over=layers.findLast(x=>x==='np'||x==='settings'||x==='jeu'||x==='djset'||x==='jplay'||TABS.includes(x)||PAGES.includes(x)),full=over==='np'||over==='jplay';for(const e of [document.querySelector('main'),$('mini'),$('nav'),...[...TABS,...PAGES,'settings','jeu','djset'].map($)])e.inert=full} // cachés derrière l'écran du morceau : le clavier n'y passe pas
  document.body.classList.toggle('lock',layers.length>0);document.body.classList.toggle('over',menuOpen()||layers.includes('np')||layers.includes('jplay'));document.body.classList.toggle('menu',menuOpen());
  const tab=TABS.includes(layers[0])?layers[0]:'';
  for(const [id,k] of [['tlikes',''],['tlib','lib'],['trecap','recap']])tab===k?$(id).setAttribute('aria-current','page'):$(id).removeAttribute('aria-current');
@@ -471,7 +471,7 @@ async function openPage(kind,key){
  while(layers.length&&(layers.includes(kind)||!TABS.concat(PAGES).includes(layers.at(-1))))await back();
  $('nav').before($(kind));pageKey[kind]=key;show(kind);$(kind).scrollTop=0;drawPages();ui();
 }
-const start=(rows,from,id)=>{const t=on('shuf')?pick(rows):rows[0];setQueue(rows,from,id);load(t,true)};
+const start=(rows,from,id)=>{setQueue(rows,from,id);load(on('shuf')?pick(rows):rows[0],true)};
 // ---------- playlists ----------
 // {id : {name, gone: supprimée, at: date du nom, songs:{titre, sous son nom YouTube s'il en a un : [place, date du changement, 1 dedans / 0 retiré]}}}.
 // Chaque titre a sa date : deux appareils peuvent changer la même playlist en même temps sans rien perdre.
@@ -626,6 +626,7 @@ const fairPlay=()=>on('shuf')&&!filesOnly();
 function vote(t,L,d,may=votes){if(may){mark_(L,t.key);score(t,d)}else mark_('n',t.key)}
 function mark_(L,k){const d=new Date(),M=plays[monthOf(d)]||={t:{},h:Array(24).fill(0),d:{}},D=(M[L]||={})[dayOf(d)]||={};D[k]=(D[k]||0)+1;dirty=true}
 function skip(){
+ if(queueId==='djset'&&cur?.file&&!a.paused&&typeof djMix==='function')return void djMix(); // DJ set : « Suivant » enchaîne en fondu
  const t=cur,may=votes,n=realLength(),early=!won&&heard>0&&n&&heardPart()<.3&&time()/n<.3;
  if(step(1)&&early)vote(t,'s',-1,may);
 }
@@ -684,7 +685,7 @@ function streak(){
 }
 const spent=s=>s<3600?many(Math.max(1,Math.round(s/60)),'minute'):Math.floor(s/3600).toLocaleString('fr')+' h '+two(Math.floor(s/60)%60);
 // ---------- évolution du classement (cumul depuis le début de la période choisie) ----------
-const INKS=['#d55181','#3987e5','#c98500','#199e70','#9085e9'],inkOf=new Map(); // palette vérifiée sur fond sombre ; un titre garde sa couleur
+const INKS=['#ff5c93','#ffb8cf','#c4406f','#ffffff','#a86a83'],inkOf=new Map(); // palette vérifiée sur fond sombre ; un titre garde sa couleur
 let chartPick='';
 function history_(sum,keep){
  const days={},base={};for(const k in sum)base[k]=sum[k][1];
@@ -806,7 +807,7 @@ function moved_(hist,k,r){
 }
 // Deux pages côte à côte : on glisse de l'une à l'autre. La place prise est toujours celle de la plus grande : rien ne bouge en hauteur (choix de Pauline).
 for(const id of ['duo1','duo2']){
- const box=$(id),dots=document.createElement('div'),pages=[...box.children];dots.className='dots';dots.id='dots'+id.at(-1);box.before(dots);
+ const box=$(id),dots=document.createElement('div'),pages=[...box.children];dots.className='dots';dots.id='dots'+id.at(-1);box.after(dots);
  for(const p of pages){const b=document.createElement('button');b.setAttribute('aria-label',p.querySelector('h2').textContent);b.onclick=()=>box.scrollTo({left:p.offsetLeft-box.offsetLeft,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});dots.append(b)}
  const fit=()=>{
   const l=pages.filter(p=>!p.hidden),w=box.clientWidth;if(box.hidden!==!l.length)box.hidden=!l.length;dots.hidden=l.length<2;if(!l.length||!w)return;
@@ -893,13 +894,13 @@ async function recapImage(r){
  const text=(s,at,y,max)=>{let v=s;while(v&&x.measureText(v+(v===s?'':'…')).width>max)v=v.slice(0,-1);x.fillText(v===s?s:v.trimEnd()+'…',at,y)},box=(l,t,w,h,k)=>{x.beginPath();x.roundRect(l,t,w,h,k)};
  const slow=new Promise(ok=>setTimeout(ok,netOk()?12000:2000,null)); // réseau lent : l'image se fait sans la photo qui manque
  const pics=await Promise.all(r.songs.map(({t})=>Promise.race([slow,(async()=>{try{const own=t.tag?.pic&&(!t.orig||t.engraved)?await square(t.tag.pic).catch(()=>null):null,p=own||(t.id||t.orig?.id?await coverOf(t.id||t.orig.id):t.tag?.pic&&await square(t.tag.pic));return p&&await createImageBitmap(p.blob)}catch(e){return null}})()])));
- let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#8a3a4b');g.addColorStop(.45,'#2a1519');g.addColorStop(1,'#121212');x.fillStyle=g;x.fillRect(0,0,W,H);
+ let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#b8436d');g.addColorStop(.45,'#5a2740');g.addColorStop(1,'#121212');x.fillStyle=g;x.fillRect(0,0,W,H);
  x.fillStyle='#ee8fb0';font(800,44);x.fillText('Mon récap musique',80,170);x.fillStyle='#fff';font(900,96);text(r.when,80,275,W-160);
- g=x.createLinearGradient(80,340,1000,640);g.addColorStop(0,'#ee8fb0');g.addColorStop(1,'#c4667a');x.fillStyle=g;box(80,340,920,300,36);x.fill();
+ g=x.createLinearGradient(80,340,1000,640);g.addColorStop(0,'#ee8fb0');g.addColorStop(1,'#d0507f');x.fillStyle=g;box(80,340,920,300,36);x.fill();
  x.fillStyle='#000';font(600,42);x.fillText('J’ai écouté',130,420);font(900,128);text(r.time,130,545,820);font(600,38);text(many(r.n[0],'titre')+' • '+many(r.n[1],'artiste'),130,605,820);
  x.fillStyle='#fff';font(800,50);x.fillText('Mes titres',80,740);
  r.songs.forEach(({t},i)=>{const y=780+i*136;x.fillStyle='#ee8fb0';font(800,46);x.fillText(i+1,80,y+76);
-  x.save();box(150,y,116,116,12);x.clip();if(pics[i])x.drawImage(pics[i],150,y,116,116);else{x.fillStyle='#3a2429';x.fillRect(150,y,116,116)}x.restore();
+  x.save();box(150,y,116,116,12);x.clip();if(pics[i])x.drawImage(pics[i],150,y,116,116);else{x.fillStyle='#8f3556';x.fillRect(150,y,116,116)}x.restore();
   const p=parts(t);x.fillStyle='#fff';font(700,42);text(p.title,300,y+54,700);x.fillStyle='#b3b3b3';font(400,34);text(p.artist,300,y+100,700)});
  const y=780+r.songs.length*136+80;x.fillStyle='#fff';font(800,50);x.fillText('Mes artistes',80,y);
  r.artists.forEach((n,i)=>{const at=y+66+i*58;x.fillStyle='#ee8fb0';font(800,40);x.fillText(i+1,80,at);x.fillStyle='#fff';font(600,40);text(n,150,at,850)});
@@ -1205,7 +1206,8 @@ function toggle(){
  if(cur.id){if(player?.getPlayerState?.()===1||loading()&&player?.pauseVideo){asked=0;player.pauseVideo();return}if(!ytOk())return load(cur,true);player.playVideo()}
  else a.paused?a.play().catch(e=>{if(e.name!=='AbortError')say('Ce fichier ne peut pas être lu.')}):a.pause();
 }
-const on=id=>$(id).getAttribute('aria-pressed')==='true';
+let djFade=false; // DJ set : un fondu est en cours, le volume lui appartient
+const on=id=>!(id==='shuf'&&queueId==='djset')&&$(id).getAttribute('aria-pressed')==='true';
 // ---------- arrière-plan : on observe si YouTube continue quand l'appli n'est plus à l'écran, sans jamais le forcer ----------
 // 'yt-fond' : 'oui' ou 'non', propre à cet appareil, revu à chaque sortie de l'appli avec un titre YouTube en cours.
 let leave=0,leavePos=0,bgTry=0;
@@ -1258,7 +1260,7 @@ function ended(){
  if(sleepEnd){bgStop('veille');setSleep(0);say('Bonne nuit : la musique s’est arrêtée à la fin du titre.');return ui()}
  if(t&&get('rep')==='2'){load(t,true);atKey=k;votes=false;return} // « Répéter ce titre » : ce n'est pas un tirage au sort, la note ne bouge pas
  if(step(1))return;if(get('suite')==='non'||!t)return bgStop('fin');
- const l=all(),ok=l.filter(bgPlays),n=on('shuf')?pick(ok):ok[0];if(n&&l.length>1){setQueue(l,'Titres likés');load(n,true)} // album, artiste ou liste finis : la musique continue
+ const l=all(),ok=l.filter(bgPlays),n=get('shuf')==='1'?pick(ok):ok[0];if(n&&l.length>1){setQueue(l,'Titres likés');load(n,true)} // album, artiste ou liste finis : la musique continue
 }
 // Précédent : après 3 secondes d'écoute, revient d'abord au début du titre, comme Spotify.
 const prev=()=>{if(cur&&time()>3&&length()&&!inAd()){seek(0);ui()}else step(-1)};
@@ -1274,7 +1276,7 @@ for(const b of $('sleepsheet').querySelectorAll('button'))b.onclick=()=>{const x
 $('sleep').onclick=()=>{drawSleep();show('sleepsheet')};
 setInterval(()=>{
  if(!sleepAt)return;drawSleep();const left=sleepAt-Date.now();
- if(cur?.file)a.volume=left<8000?Math.max(0,left/8000):1; // un fichier baisse doucement avant de s'arrêter
+ if(cur?.file&&!djFade)a.volume=left<8000?Math.max(0,left/8000):1; // un fichier baisse doucement avant de s'arrêter
  if(left>0)return;if(cur&&(playing()||loading())){bgStop('veille');leave=bgTry=asked=0;cur.id?player?.pauseVideo?.():a.pause();say('Bonne nuit : la musique est en pause.')}setSleep(0);
 },1000);
 
@@ -1322,12 +1324,12 @@ for(const k of ['pointercancel','blur'])$('seek').addEventListener(k,()=>{slidin
 $('rate').value=get('rate')||'1';
 $('rate').onchange=e=>{set('rate',e.target.value);a.playbackRate=+e.target.value;player?.setPlaybackRate?.(+e.target.value)};
 const flag=(id,v)=>{for(const e of id==='shuf'?[$('shuf'),$('lshuf'),...document.querySelectorAll('.pshuf')]:[$(id)])e.setAttribute('aria-pressed',v);set(id,v?'1':'0');if(id==='shuf')mixFor=null;if(layers.includes('fileq'))drawQueue()};
-flag('shuf',get('shuf')==='1');$('shuf').onclick=()=>flag('shuf',!on('shuf'));
+flag('shuf',get('shuf')==='1');$('shuf').onclick=()=>flag('shuf',get('shuf')!=='1');
 // Répéter : non, la liste, ce titre.
 const setRep=n=>{flag('rep',n>0);set('rep',n);icon($('rep'),n===2?'repeat1':'repeat');$('rep').setAttribute('aria-label',['Répéter : non','Répéter la liste','Répéter ce titre'][n])};
 setRep(+get('rep')||0);$('rep').onclick=()=>{const n=((+get('rep')||0)+1)%3;setRep(n);say(['Répétition arrêtée','La liste se répète','Ce titre se répète'][n])};
 $('suite').checked=get('suite')!=='non';$('suite').onchange=e=>set('suite',e.target.checked?'oui':'non');
-for(const e of [$('lshuf'),...document.querySelectorAll('.pshuf')])e.onclick=()=>flag('shuf',!on('shuf'));
+for(const e of [$('lshuf'),...document.querySelectorAll('.pshuf')])e.onclick=()=>flag('shuf',get('shuf')!=='1');
 $('open').onclick=()=>show('np');
 $('close').onclick=back;
 // Glisser à gauche ou à droite change de titre ; glisser vers le bas réduit l'écran du morceau.

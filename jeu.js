@@ -8,7 +8,7 @@ const J_MODES={
  fou:['Platine folle','À l’envers, accéléré, au ralenti ou sous l’eau.','vinyl',10,20],
  dj:['Mashup','Deux titres joués en même temps. Trouve les deux.','disco',8,25],
  photo:['Pochette mystère','Sans le son : la photo devient nette petit à petit.','image',10,15],
- amis:['Entre amis','2 à 4 joueurs, un gros bouton chacun. Le plus rapide répond.','users',10,30],
+ vie:['Survie','3 erreurs et c’est fini. Et tu as de moins en moins de temps.','pulse',80,15],
 };
 const J_FX={envers:'À l’envers',vite:'Accéléré',lent:'Au ralenti',eau:'Sous l’eau'},J_STEPS=[1,2,4,8,16];
 const jEl=(tag,cls,...kids)=>{const e=document.createElement(tag);if(cls)e.className=cls;e.append(...kids.filter(x=>x!==null&&x!==undefined&&x!==''));return e};
@@ -85,7 +85,7 @@ function drawJeu(){
  const photos=n<5?jPool('all',true).length:9;
  box.replaceChildren(...Object.entries(J_MODES).map(([k,[name,text,ico]])=>{
   const done=k==='jour'&&x.jour?.d===today,best=x.rec[k],note=done?'Fait : '+x.jour.score.toLocaleString('fr')+' points':best?'Record : '+best.toLocaleString('fr'):'';
-  const b=jBtn('jcard '+k,()=>k==='amis'?jFriends():jStart(k),jIcon(ico),jEl('strong','',name),jEl('span','',text),note&&jEl('em','',note));b.disabled=(k==='photo'?photos:n)<5;return b}));
+  const b=jBtn('jcard '+k,()=>jStart(k),jIcon(ico),jEl('strong','',name),jEl('span','',text),note&&jEl('em','',note));b.disabled=(k==='photo'?photos:n)<5;return b}));
 }
 $('jsrc').onchange=e=>set('jeu-src',e.target.value);
 $('jopen').onclick=()=>{drawJeu();show('jeu')};$('jback').onclick=back;$('jquit').onclick=back;
@@ -104,7 +104,7 @@ function jChoices(t,pool,n,qui,R,also=[]){ // n mauvaises réponses, sans doublo
  const l=jMix(pool,R);if(!qui&&R()<.6){const a=slug(parts(t).artist||''),x=a&&l.find(x=>slug(parts(x).artist||'')===a&&!seen.has(name(x)));if(x)take(x)}
  for(const x of l)take(x);return out;
 }
-function jStart(mode,who){
+function jStart(mode){
  const [,,,count,total]=J_MODES[mode],day=dayOf(new Date()),jour=mode==='jour',photo=mode==='photo',old=jGet().jour;
  if(jour&&old?.d===day){jOpen(mode);return jDone(old)}
  const every=jPool('all',photo).filter(t=>mode!=='qui'||parts(t).artist);let pool=jour?every:jPool(get('jeu-src')||'all',photo).filter(t=>mode!=='qui'||parts(t).artist);if(pool.length<5)pool=every;
@@ -118,18 +118,18 @@ function jStart(mode,who){
   if(mode==='fou')x.fx=Object.keys(J_FX)[Math.floor(R()*4)];q.push(x);
  }
  if(!q.length)return say('Il n’y a pas assez de titres différents pour ce jeu.');
- jTurns[mode]=q.map(x=>jKey(x.t));jOpen(mode);clearInterval(G?.tick);G={mode,q,spare:l.slice(-20),i:-1,score:0,streak:0,log:[],half:true,total,day,who};jNext();
+ jTurns[mode]=q.map(x=>jKey(x.t));jOpen(mode);clearInterval(G?.tick);G={mode,q,spare:l.slice(-20),i:-1,score:0,streak:0,log:[],half:true,total,day,lives:3};jNext();
 }
 function jNext(){
- const g=G;if(!g)return;jHush();clearInterval(g.tick);g.i++;if(g.i>=g.q.length)return jEnd();
+ const g=G;if(!g)return;jHush();clearInterval(g.tick);g.i++;if(g.i>=g.q.length||!g.lives)return jEnd();const vie=g.mode==='vie';if(vie)g.total=Math.max(4,15-g.i*.5);
  const q=g.q[g.i],photo=g.mode==='photo';g.phase='wait';g.picked=[];g.step=0;g.left=g.total;g.busy=0;
  const disc=jEl('div','jdisc',jEl('i',''),jEl('span','jhole',photo?'':jIcon(q.fx?'vinyl':'question')));if(q.fx)disc.classList.add(q.fx);
  if(q.t2)disc.classList.add('two');if(photo){const a=art(q.t);a.querySelector('img').loading='eager';disc.className='jphoto';disc.replaceChildren(a)}
  g.disc=disc;g.bar=jEl('i','');g.info=jEl('p','jinfo');g.info.setAttribute('aria-live','polite');
- g.info.textContent=q.fx?J_FX[q.fx]:q.t2?'Trouve les deux titres':g.mode==='qui'?'Qui chante ?':g.mode==='amis'?'Le premier qui sait appuie':'Quel est ce titre ?';
- $('jnum').textContent=(g.i+1)+' / '+g.q.length;
+ g.info.textContent=q.fx?J_FX[q.fx]:q.t2?'Trouve les deux titres':g.mode==='qui'?'Qui chante ?':'Quel est ce titre ?';
+ $('jnum').textContent=vie?'Titre '+(g.i+1)+' • '+many(g.lives,'vie'):(g.i+1)+' / '+g.q.length;
  const top=jEl('div','jtop',disc,jEl('div','jtime',g.bar),g.info);g.low=jEl('div','jlow');
- if(g.mode==='amis')jBuzzers();else jAnswers();
+ jAnswers();
  jStage(top,g.low);jListen(q);
 }
 async function jListen(q){
@@ -171,7 +171,7 @@ function jPick(t){
 function jTell(t){ // t : la réponse donnée, null = pas de réponse
  const g=G,q=g.q[g.i],same=(x,y)=>!!x&&(g.mode==='qui'?slug(parts(x).artist)===slug(parts(y).artist):x===y);g.phase='told';clearInterval(g.tick);clearTimeout(g.cut);g.disc.classList.remove('spin');
  const hits=q.t2?g.picked.filter(x=>x===q.t||x===q.t2).length/2:same(t,q.t)?1:0,full=hits===1,fast=g.total?g.left/g.total:0;
- g.streak=full?g.streak+1:0;const bonus=g.streak>=3?100:0,won=hits?Math.round((g.mode==='une'?1000-g.step*200:500+500*fast)*hits/10)*10+bonus:0;g.score+=won;
+ g.streak=full?g.streak+1:0;if(g.mode==='vie'&&!full){g.lives--;$('jnum').textContent=g.lives?'Plus que '+many(g.lives,'vie'):'Plus de vie';}const bonus=g.streak>=3?100:0,won=hits?Math.round((g.mode==='une'?1000-g.step*200:500+500*fast)*hits/10)*10+bonus:0;g.score+=won;
  g.log.push({t:q.t,t2:q.t2,ok:hits,won,fast:g.mode==='une'?g.step<2:fast>.6});
  {const r=jGet().rates;for(const x of [q.t,q.t2])if(x){const k=jKey(x);if(q.t2?g.picked.includes(x):full)delete r[k];else r[k]=1}const ks=Object.keys(r);for(const k of ks.slice(0,Math.max(0,ks.length-300)))delete r[k];jSet({rates:r})}
  for(const b of g.btns){b.disabled=true;const good=same(b.of,q.t)||b.of===q.t2;b.classList.toggle('good',good);if(good)b.append(jIcon('check'));else if(b.of===t||g.picked.includes(b.of)){b.classList.add('bad');b.append(jIcon('x'))}else b.classList.add('off')}
@@ -181,53 +181,26 @@ function jTell(t){ // t : la réponse donnée, null = pas de réponse
 }
 function jShow(q){ // la réponse : pochette sur le disque, et le vrai son
  const g=G;if(g.mode!=='photo'){const hole=g.disc.querySelector('.jhole'),a=art(q.t);hole.replaceChildren(a);if(q.t2)hole.append(art(q.t2));for(const i of hole.querySelectorAll('img'))i.loading='eager';g.disc.classList.add('told','spin')}else g.disc.style.setProperty('--b','0px');
- if(q.fx||g.mode==='photo'&&q.t.file){jHush();jDeck(q.t,q.at)}else if(g.mode==='une'||g.mode==='amis')for(const d of g.decks)d.play();
+ if(q.fx||g.mode==='photo'&&q.t.file){jHush();jDeck(q.t,q.at)}else if(g.mode==='une')for(const d of g.decks)d.play();
 }
-function jGo(){const g=G,last=g.i===g.q.length-1,b=jBtn('pill jnext',jNext,last?'Voir mon résultat':'Suivant');g.more.replaceChildren(b);b.focus({preventScroll:true});if(b.getBoundingClientRect().bottom>innerHeight)b.scrollIntoView({block:'end'})}
-
-// ---- entre amis ----
-const J_COL=['rose','soleil','corail','creme'];
-function jFriends(){
- const names=jGet().noms;let n=Math.min(4,Math.max(2,+get('jeu-n')||2));jOpen('amis');$('jnum').textContent=$('jpts').textContent='';
- const draw=()=>{const l=Array.from({length:n},(_,i)=>{const x=document.createElement('input');x.value=names[i]||'';x.placeholder='Joueur '+(i+1);x.maxLength=14;x.setAttribute('aria-label','Nom du joueur '+(i+1));x.oninput=()=>{names[i]=x.value.trim()};return jEl('label','jplayer '+J_COL[i],x)});
-  jStage(jEl('div','jtop',jEl('h2','','Combien de joueurs ?'),jEl('div','chips',...[2,3,4].map(k=>{const b=jBtn('',()=>{n=k;set('jeu-n',k);draw()},String(k));b.setAttribute('aria-pressed',k===n);return b})),jEl('p','jinfo','Posez l’appareil au milieu. Le premier qui reconnaît le titre appuie sur son bouton et répond à voix haute.')),jEl('div','jlow',jEl('div','jplayers',...l),jEl('div','jmore',jBtn('pill',()=>{jSet({noms:names});jStart('amis',Array.from({length:n},(_,i)=>({name:names[i]||'Joueur '+(i+1),n:0,c:J_COL[i]})))},'Commencer'))))};
- draw();
-}
-function jBuzzers(){
- const g=G;$('jpts').textContent='';g.more=jEl('div','jmore',jBtn('jsmall',()=>{if(g.phase==='ask')jReveal(null)},'Personne ne sait'));
- g.btns=g.who.map((w,i)=>{const b=jEl('button','jbuzz '+w.c,jEl('strong','',w.name),jEl('span','',many(w.n,'point')));b.onpointerdown=b.onclick=()=>jBuzz(i);return b});
- g.low.append(jEl('div','jbuzzs n'+g.who.length,...g.btns),g.more);
-}
-function jBuzz(i){
- const g=G;if(g.phase!=='ask')return;g.phase='buzz';clearInterval(g.tick);for(const d of g.decks)d.pause();g.disc.classList.remove('spin');jBeep(true);navigator.vibrate?.(80);
- g.btns.forEach((b,k)=>{b.disabled=true;b.classList.toggle('off',k!==i)});g.info.replaceChildren(jEl('strong','',g.who[i].name+', à toi !'));
- setTimeout(()=>{if(G===g&&g.phase==='buzz')g.more.replaceChildren(jBtn('pill jnext',()=>jReveal(i),'Voir la réponse'))},400); // pas de second toucher par erreur
-}
-function jReveal(i){
- const g=G,q=g.q[g.i],p=parts(q.t);g.phase='told';clearInterval(g.tick);jShow(q);g.info.replaceChildren(jEl('strong','',p.title),p.artist||'');for(const b of g.btns)b.disabled=true;
- const end=ok=>{g.log.push({t:q.t,ok:ok?1:0,by:ok?g.who[i].name:''});if(ok){g.who[i].n++;jBeep(true)}jNext()};
- if(i===null)return g.more.replaceChildren(jBtn('pill jnext',()=>end(false),'Suivant'));
- g.more.replaceChildren(jBtn('pill jnext',()=>end(true),'Bonne réponse'),jBtn('jsmall',()=>end(false),'Raté'));
-}
+function jGo(){const g=G,last=g.i===g.q.length-1||!g.lives,b=jBtn('pill jnext',jNext,last?'Voir mon résultat':'Suivant');g.more.replaceChildren(b);b.focus({preventScroll:true});if(b.getBoundingClientRect().bottom>innerHeight)b.scrollIntoView({block:'end'})}
 
 // ---- la fin ----
-function jParty(){const l=jEl('div','jfete');l.setAttribute('aria-hidden','true');for(let i=0;i<36;i++){const s=document.createElement('i');s.style.cssText='left:'+Math.random()*100+'%;animation-delay:'+Math.random()*1.2+'s;animation-duration:'+(2+Math.random()*1.6)+'s;background:'+['#ee8fb0','#ffd27a','#fff','#ff8f70'][i%4];l.append(s)}return l}
+function jParty(){const l=jEl('div','jfete');l.setAttribute('aria-hidden','true');for(let i=0;i<36;i++){const s=document.createElement('i');s.style.cssText='left:'+Math.random()*100+'%;animation-delay:'+Math.random()*1.2+'s;animation-duration:'+(2+Math.random()*1.6)+'s;background:'+['#ee8fb0','#ffd0e0','#fff','#d0507f'][i%4];l.append(s)}return l}
 function jWords(part){return part>=.9?'Oreille absolue !':part>=.7?'Tu connais ta musique par cœur.':part>=.5?'Pas mal du tout !':part>=.3?'Tu l’avais sur le bout de la langue…':'Tu es sûr que ce sont tes musiques ?'}
-const jSquares=log=>log.map(x=>x.ok===1?x.fast?'🟩':'🟨':x.ok?'🟧':'🟥').join('');
+const jSquares=log=>log.map(x=>x.ok===1?x.fast?'💖':'💗':x.ok?'🤍':'🖤').join('');
 function jEnd(){
  const g=G;jHush();
- if(g.who){const l=g.who.slice().sort((x,y)=>y.n-x.n),win=l.filter(w=>w.n===l[0].n);$('jnum').textContent='';jBeep(true);
-  jStage(l[0].n?jParty():null,jEl('div','jtop',jIcon('crown'),jEl('h2','',!l[0].n?'Personne n’a trouvé…':win.length>1?'Égalité !':win[0].name+' gagne !'),jEl('div','jpod',...l.map(w=>jEl('p',w.c,jEl('strong','',w.name),jEl('span','',many(w.n,'point')))))),jEl('div','jlow',jAgain('amis'),jList(g.log)));return}
- const x=jGet(),best=x.rec[g.mode]||0,out={d:g.day,score:g.score,log:g.log.map(x=>({ok:x.ok,fast:x.fast,won:x.won,k:x.t.key,k2:x.t2?.key,n:parts(x.t).title})),n:g.q.length,le:Date.now()};
+ const x=jGet(),best=x.rec[g.mode]||0,out={d:g.day,score:g.score,log:g.log.map(x=>({ok:x.ok,fast:x.fast,won:x.won,k:x.t.key,k2:x.t2?.key,n:parts(x.t).title})),n:g.log.length,le:Date.now()};
  if(g.score>best)jSet({rec:{...x.rec,[g.mode]:g.score}});if(g.mode==='jour')jSet({jour:out});g.best=g.score>best&&best>0;syncSoon();jDone(out,g);
 }
 function jDone(out,g){
  const mode=g?.mode||'jour',good=out.log.filter(x=>x.ok===1).length,by=new Map(files.concat(yt).map(t=>[t.key,t])),jour=mode==='jour';$('jnum').textContent=$('jpts').textContent='';
  const log=g?g.log:out.log.map(x=>({...x,t:by.get(x.k)||{key:x.k||'',name:x.n||'Titre retiré'}})),part=out.score/(out.n*1000);
- jStage(part>=.7||g?.best?jParty():null,jEl('div','jtop',jEl('p','jinfo',g?.best?'Nouveau record !':jour?'Défi du '+frDay(new Date(),{day:'numeric',month:'long'}):J_MODES[mode][0]),jEl('strong','jbig',out.score.toLocaleString('fr')),jEl('p','jinfo','points • '+good+' sur '+out.n),jEl('p','jsq',jSquares(out.log)),jEl('h2','',jWords(part))),jEl('div','jlow',jAgain(mode,out),jList(log)));
+ jStage(part>=.7||g?.best?jParty():null,jEl('div','jtop',jEl('p','jinfo',g?.best?'Nouveau record !':jour?'Défi du '+frDay(new Date(),{day:'numeric',month:'long'}):J_MODES[mode][0]),jEl('strong','jbig',out.score.toLocaleString('fr')),jEl('p','jinfo','points • '+(mode==='vie'?many(good,'titre')+' trouvé'+(good>1?'s':''):good+' sur '+out.n)),jEl('p','jsq',jSquares(out.log)),jEl('h2','',jWords(part))),jEl('div','jlow',jAgain(mode,out),jList(log)));
 }
 function jAgain(mode,out){
- const l=jEl('div','jmore');if(mode==='jour')l.append(jEl('p','jinfo','Prochain défi demain.'));else l.append(jBtn('pill',()=>jStart(mode,G?.who?.map(w=>({...w,n:0}))),'Rejouer'));
+ const l=jEl('div','jmore');if(mode==='jour')l.append(jEl('p','jinfo','Prochain défi demain.'));else l.append(jBtn('pill',()=>jStart(mode),'Rejouer'));
  if(out&&navigator.share)l.append(jBtn('jsmall',()=>navigator.share({text:'Blind test • '+J_MODES[mode][0]+(mode==='jour'?' du '+frDay(new Date(),{day:'numeric',month:'long'}):'')+'\n'+out.score.toLocaleString('fr')+' points\n'+jSquares(out.log)}).catch(()=>{}),'Partager'));
  l.append(jBtn('jsmall',back,'Autres jeux'));return l;
 }
