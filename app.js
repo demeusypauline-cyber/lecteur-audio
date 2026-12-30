@@ -625,9 +625,9 @@ const ytNext=()=>get('yt-fond')==='oui'&&Date.now()-(+get('yt-suite')||0)>6048e5
 const fairPlay=()=>on('shuf')&&!filesOnly();
 function vote(t,L,d,may=votes){if(may){mark_(L,t.key);score(t,d)}else mark_('n',t.key)}
 function mark_(L,k){const d=new Date(),M=plays[monthOf(d)]||={t:{},h:Array(24).fill(0),d:{}},D=(M[L]||={})[dayOf(d)]||={};D[k]=(D[k]||0)+1;dirty=true}
+const quick=()=>{const n=realLength();return !!cur&&!won&&heard>0&&!!n&&heardPart()<.3&&time()/n<.3}; // passé avant 30 %
 function skip(){
- if(queueId==='djset'&&cur?.file&&!a.paused&&typeof djMix==='function')return void djMix(); // DJ set : « Suivant » enchaîne en fondu
- const t=cur,may=votes,n=realLength(),early=!won&&heard>0&&n&&heardPart()<.3&&time()/n<.3;
+ const t=cur,may=votes,early=quick();
  if(step(1)&&early)vote(t,'s',-1,may);
 }
 // Certaines pubs avancent sous la durée du morceau : on les reconnaît quand l'horloge retombe à zéro toute seule. Leur temps est retiré des écoutes.
@@ -1206,8 +1206,7 @@ function toggle(){
  if(cur.id){if(player?.getPlayerState?.()===1||loading()&&player?.pauseVideo){asked=0;player.pauseVideo();return}if(!ytOk())return load(cur,true);player.playVideo()}
  else a.paused?a.play().catch(e=>{if(e.name!=='AbortError')say('Ce fichier ne peut pas être lu.')}):a.pause();
 }
-let djFade=false; // DJ set : un fondu est en cours, le volume lui appartient
-const on=id=>!(id==='shuf'&&queueId==='djset')&&$(id).getAttribute('aria-pressed')==='true';
+const on=id=>$(id).getAttribute('aria-pressed')==='true';
 // ---------- arrière-plan : on observe si YouTube continue quand l'appli n'est plus à l'écran, sans jamais le forcer ----------
 // 'yt-fond' : 'oui' ou 'non', propre à cet appareil, revu à chaque sortie de l'appli avec un titre YouTube en cours.
 let leave=0,leavePos=0,bgTry=0;
@@ -1276,7 +1275,7 @@ for(const b of $('sleepsheet').querySelectorAll('button'))b.onclick=()=>{const x
 $('sleep').onclick=()=>{drawSleep();show('sleepsheet')};
 setInterval(()=>{
  if(!sleepAt)return;drawSleep();const left=sleepAt-Date.now();
- if(cur?.file&&!djFade)a.volume=left<8000?Math.max(0,left/8000):1; // un fichier baisse doucement avant de s'arrêter
+ if(cur?.file)a.volume=left<8000?Math.max(0,left/8000):1; // un fichier baisse doucement avant de s'arrêter
  if(left>0)return;if(cur&&(playing()||loading())){bgStop('veille');leave=bgTry=asked=0;cur.id?player?.pauseVideo?.():a.pause();say('Bonne nuit : la musique est en pause.')}setSleep(0);
 },1000);
 
@@ -1294,7 +1293,7 @@ function ui(){
  const wait=loading(),p=!!cur&&(wait||playing());for(const id of ['play','mplay'])$(id).classList.toggle('wait',wait);
  if(open_())fitTitle();
  $('play').classList.toggle('on',p);$('play').setAttribute('aria-label',p?'Pause':'Lecture');
- for(const id of ['mplay','mix'])icon($(id),p?'pause':'play');
+ icon($('mplay'),p?'pause':'play');
  for(const k of PAGES)icon($(k).querySelector('.pgo'),p&&!!queueId&&$(k).pageId===queueId?'pause':'play');
  // pendant une pub, la barre reste où en est la musique
  const ad=inAd(),t=cur?ad?posAt:time():0,n=cur?ad?realLength():length():0,v=n?t/n*1000:0;
@@ -2581,10 +2580,10 @@ $('old').onclick=()=>$('sync').click();
 $('gear').onclick=()=>{drawTally();drawCounts();show('settings');if(script_()&&navigator.onLine&&!freshList()&&!syncBusy&&watch.some(w=>Object.keys(w.dirs).some(p=>toClean(w,p).length)))askList().catch(()=>{})}; // prêt avant de toucher « Supprimer »
 $('sclose').onclick=back;
 $('nmore').onclick=()=>cur&&sheet(cur);
-// Grand bouton : pause ou reprise s'il y a un titre en cours, sinon lecture de la liste.
+// Grand bouton de l'accueil : toujours une nouvelle musique, tirée au sort. Le titre en cours compte comme passé (choix de Pauline). Pause et reprise : la barre du bas.
 $('mix').onclick=()=>{
- if(cur&&queue.length)return toggle();
- const r=found();if(!r.length)return;setQueue(r,'Titres likés');load(on('shuf')?pick(r):r[0],true);
+ let r=found();if(!r.length)return;const t=cur,may=votes,early=quick(),here=netOk()?r:r.filter(x=>x.file||offFile(x)),l=here.filter(x=>leadKey(x.key)!==leadKey(cur?.key||''));
+ setQueue(r,'Titres likés');load(on('shuf')?pick(l.length?l:here.length?here:r):(here[0]||r[0]),true);if(early)vote(t,'s',-1,may);
 };
 let picked=null;
 function sheet(t){

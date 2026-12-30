@@ -93,12 +93,12 @@ $('jopen').onclick=()=>{drawJeu();show('jeu')};$('jback').onclick=back;$('jquit'
 // ---- la partie ----
 let G=null,jLock=null;const jTurns={}; // G : partie en cours
 function jStage(...kids){$('jbox').replaceChildren(...kids.filter(Boolean));$('jplay').scrollTop=0}
-function jOpen(mode){
- if(playing()||loading())toggle();jHush();jAudio();$('jplay').className=mode;$('jname').textContent=J_MODES[mode][0];
+function jOpen(mode,name=J_MODES[mode][0]){
+ if(playing()||loading())toggle();jHush();jAudio();$('jplay').className='m-'+mode;$('jname').textContent=name;
  if(!layers.includes('jplay')){show('jplay');navigator.wakeLock?.request('screen').then(l=>{if(layers.includes('jplay'))jLock=l;else l.release()}).catch(()=>{})}
- try{navigator.mediaSession.metadata=new MediaMetadata({title:'Blind test',artist:'À toi de deviner'})}catch(e){}
+ try{navigator.mediaSession.metadata=new MediaMetadata({title:mode==='set'?'DJ set':'Blind test',artist:'À toi de deviner'})}catch(e){}
 }
-function jStop(){clearInterval(G?.tick);G=null;jHush();jLock?.release().catch(()=>{});jLock=null;$('jbox').replaceChildren();syncMediaSession(true);if(!$('jeu').hidden)drawJeu()}
+function jStop(){clearInterval(G?.tick);G=null;jHush();jLock?.release().catch(()=>{});jLock=null;$('jbox').replaceChildren();syncMediaSession(true);if(!$('jeu').hidden)drawJeu();if(!$('djset').hidden)djDraw()}
 function jChoices(t,pool,n,qui,R,also=[]){ // n mauvaises réponses, sans doublon ; souvent une du même artiste, pour corser
  const name=x=>slug(qui?parts(x).artist||'':parts(x).title),seen=new Set([t,...also].map(name)),out=[],take=x=>{const k=name(x);if(out.length<n&&k&&!seen.has(k)){seen.add(k);out.push(x)}};
  const l=jMix(pool,R);if(!qui&&R()<.6){const a=slug(parts(t).artist||''),x=a&&l.find(x=>slug(parts(x).artist||'')===a&&!seen.has(name(x)));if(x)take(x)}
@@ -214,6 +214,6 @@ document.addEventListener('keydown',e=>{if(!G||e.target.matches?.('input')||e.re
 // Records et défi du jour, repris d'un appareil à l'autre avec la synchronisation.
 function jeuShare(){const {rec,jour,rates}=jGet();return {rec,jour,rates}}
 function jeuJoin(y){
- if(!y||typeof y!=='object')return;const x=jGet(),rec={...x.rec};for(const [k,v] of Object.entries(y.rec||{}))if(k in J_MODES&&+v>(rec[k]||0))rec[k]=+v;
+ if(!y||typeof y!=='object')return;const x=jGet(),rec={...x.rec};for(const [k,v] of Object.entries(y.rec||{}))if((k in J_MODES||k==='set')&&+v>(rec[k]||0))rec[k]=+v;
  const j=y.jour,newer=j&&Array.isArray(j.log)&&typeof j.d==='string'&&(!x.jour||j.d>x.jour.d||j.d===x.jour.d&&j.le<x.jour.le);jSet({rec,...(newer&&{jour:j})});
 }
