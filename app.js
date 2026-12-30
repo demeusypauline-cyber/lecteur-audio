@@ -89,7 +89,7 @@ const hay=t=>{const p=parts(t);return p.hay??=p.title+' '+p.artist+' '+albumOf(t
 const found=()=>{const q=$('q').value.trim();if(!q)return all();const is=matcher(q);return all().filter(t=>is(hay(t)))};
 // upnext : titres ajoutés à la main, lus en premier. atKey : où l'on en est dans la liste lancée.
 // mixed : la suite aléatoire, tirée au sort d'avance pour pouvoir l'afficher ; mixAt : où l'on en est dedans ; mixFor : la liste d'où elle vient.
-let upnext=[],atKey='',mixed=[],mixAt=-1,mixFor=null;
+let oddsSig='',oddsFor=null,upnext=[],atKey='',mixed=[],mixAt=-1,mixFor=null,keptQueue=null;
 // Un titre au hasard : sa chance est proportionnelle à sa note (200 sort deux fois plus que 100).
 function pick(rows){let x=Math.random()*rows.reduce((n,t)=>n+noteOf(t),0);for(const t of rows)if((x-=noteOf(t))<0)return t;return rows.at(-1)}
 // La suite ne finit jamais : chaque titre est tiré parmi toute la liste, sans écart imposé, pour que seule la note compte.
@@ -101,6 +101,7 @@ function fill(){
 }
 // Une note vient de changer : les 10 prochains titres restent, la suite est retirée au sort.
 function remix(){
+ oddsSig=''; // la proba affichée se recalcule, même si c'est la note d'un autre titre qui a changé
  if(!on('shuf')||mixFor!==queue)return;
  mixed=mixed.slice(0,mixAt+11);if(layers.includes('fileq'))drawQueue();
 }
@@ -117,6 +118,16 @@ function purge(bad){ // clés à retirer des listes en cours
 function unqueue(t){
  const same=mixFor===queue,not=x=>x!==t;mixAt-=mixed.slice(0,mixAt+1).filter(x=>x===t).length;
  queue=queue.filter(not);mixed=mixed.filter(not);upnext=upnext.filter(not);if(same)mixFor=queue;
+}
+// « Titres likés » en cours de lecture : la liste suit la vraie. Un titre arrivé après (synchronisation, nouveau like, fichiers lus après l'ouverture) entre tout de suite dans le tirage.
+// Une recherche, un album ou une playlist gardent leur liste : ils ont un queueId ou un autre nom.
+function widen(l=all()){
+ oddsSig='';
+ if(!queue.length||queueId||$('from').textContent!=='Titres likés')return;
+ if(cur&&lead.has(cur.key)&&queue.includes(cur)){const m=lead.get(cur.key);l=l.map(t=>t.key===m?cur:t)} // titre en cours fusionné sous un autre : il garde sa place
+ if(l.length===queue.length){const s=new Set(queue);if(l.every(t=>s.has(t)))return}
+ const same=mixFor===queue,first=queue===keptQueue;queue=l;if(first)keptQueue=l;
+ if(same){mixFor=l;mixed=mixed.slice(0,mixAt+11);if(layers.includes('fileq'))drawQueue()} // les 10 prochains restent, la suite est retirée au sort
 }
 // Titres qui suivent dans la liste, dans l'ordre où ils seront lus.
 function coming(){const o=order(),i=here(o);return on('rep')&&!on('shuf')?o.slice(i+1).concat(o.slice(0,Math.max(i,0))):o.slice(i+1)}
@@ -265,7 +276,7 @@ function drawGroups(q){
 }
 function draw(typing){
  if(typing!==true)know=null; // en tapant une recherche, la liste ne change pas
- const rows=found(),q=$('q').value.trim(),e=$('empty');
+ const rows=found(),q=$('q').value.trim(),e=$('empty');if(typing!==true)widen(q?undefined:rows);
  e.hidden=rows.length>0;
  e.querySelector('.big').textContent=q?'Aucun résultat pour « '+q+' »':'Ajoute tes premiers titres';
  e.querySelector('p+p').textContent=q?'Vérifie l’orthographe, ou essaie un autre titre ou artiste.':'Choisis des fichiers, ou récupère tes J’aime dans les paramètres.';
@@ -311,6 +322,7 @@ function btn(cls,name,ic,go){const b=document.createElement('button');b.classNam
 // Nouvelle file de lecture ; son nom s'affiche en haut de l'écran du morceau.
 // id : la page d'où vient la liste, pour que son bouton montre « pause ».
 let queueId='';
+const searchId=()=>$('q').value.trim()?'recherche':''; // lancée depuis une recherche : la liste reste celle des résultats
 function setQueue(rows,from,id=''){queue=rows;queueId=id;mixFor=null;$('from').textContent=from}
 function row(t,rows,from,id){
  const li=document.createElement('li'),b=document.createElement('button');li.dataset.key=t.key;li.track=t;li.classList.toggle('hasfile',!!t.id&&(under.get(t.key)||[]).some(x=>x.file));
@@ -1202,7 +1214,7 @@ function toggle(){
  leave=bgTry=0; // pause voulue : elle ne dit rien sur l'arrière-plan
  if(playing()||loading())bgStop('toi');
  if(cur?.id&&!playing()&&(!netOk()||document.hidden&&get('yt-fond')==='non')&&!bgPlays(cur)&&bgStep())return;
- if(!cur){const r=found();if(!r.length)return say('Ajoute d’abord un titre.');setQueue(r,'Titres likés');return load(r[0],true)}
+ if(!cur){const r=found();if(!r.length)return say('Ajoute d’abord un titre.');setQueue(r,'Titres likés',searchId());return load(r[0],true)}
  if(cur.id&&!playing()&&offFile(cur))return void load(cur,true,time()||startAt);
  if(cur.id){if(player?.getPlayerState?.()===1||loading()&&player?.pauseVideo){asked=0;player.pauseVideo();return}if(!ytOk())return load(cur,true);player.playVideo()}
  else a.paused?a.play().catch(e=>{if(e.name!=='AbortError')say('Ce fichier ne peut pas être lu.')}):a.pause();
@@ -1308,7 +1320,6 @@ function ui(){
  place();
 }
 // La chance que ce titre soit tiré au sort dans la liste en cours : sa note divisée par la somme des notes. Rien si l'aléatoire est coupé.
-let oddsSig='',oddsFor=null;
 function drawOdds(){
  if(!open_()||!cur)return;const k=leadKey(cur.key),mine=noteOf(queue.find(t=>t.key===k)||cur),sig=on('shuf')?[k,queue.length,mine].join():'';if(sig===oddsSig&&oddsFor===queue)return;oddsSig=sig;oddsFor=queue;
  const l=sig?queue.some(t=>leadKey(t.key)===k)?queue:all():[],sum=l.reduce((n,t)=>n+noteOf(t),0),p=sum&&l.length>1?mine/sum:0;
@@ -1767,9 +1778,9 @@ function remove(t,fromElsewhere){
  draw();
 }
 // Page rechargée : on retrouve la liste, l'ordre, le titre et l'endroit, et la musique repart si elle jouait.
-let kept=json('session',null),keptQueue=null,retry=false;
+let kept=json('session',null),retry=false,filesIn=false;
 function keep(){
- if(!cur)return;const k=l=>l.map(t=>t.key);
+ if(!cur||!filesIn&&kept&&queue===keptQueue)return;const k=l=>l.map(t=>t.key); // fichiers pas encore lus : la liste gardée est la bonne, celle-ci est incomplète
  set('session',JSON.stringify({at:Date.now(),on:playing()||retry,key:cur.key,pos:inAd()?posAt:time()||startAt,atKey,q:k(queue),up:k(upnext),mix:mixFor===queue?k(mixed):null,mixAt,from:$('from').textContent,id:queueId,n:[heard,content,counted,won,votes]}));
 }
 addEventListener('pagehide',keep);document.addEventListener('visibilitychange',()=>{if(document.hidden)keep()});
@@ -1778,17 +1789,17 @@ function keptLists(){
  queue=keptQueue=l(kept.q);upnext=l(kept.up);if(kept.mix){mixed=l(kept.mix);mixAt=l(kept.mix.slice(0,kept.mixAt+1)).length-1;mixFor=queue}else mixFor=null;
 }
 const restore=()=>{
- if(cur){if(kept&&keptQueue&&queue===keptQueue)keptLists();return} // les fichiers du téléphone arrivent après
+ if(cur){if(kept&&keptQueue&&queue===keptQueue)keptLists();widen();return} // les fichiers du téléphone arrivent après
  const l_=all(),k_=leadKey(kept?.key||get('last')),t=l_.find(t=>t.key===k_);if(!t)return;
- if(!kept||leadKey(kept.key)!==t.key||!kept.q?.length){kept=null;queue=all();resume=true;load(t,false);return}
+ if(!kept||leadKey(kept.key)!==t.key||!kept.q?.length){kept=null;setQueue(l_,'Titres likés');resume=true;load(t,false);return}
  const go=kept.on&&Date.now()-kept.at<6e4&&performance.getEntriesByType('navigation')[0]?.type==='reload';
- keptLists();$('from').textContent=kept.from;queueId=kept.id||'';resume=true;load(t,go,kept.pos||0);retry=go;atKey=kept.atKey;[heard,content,counted,won,votes=votes]=kept.n;posAt=kept.pos||0;
+ keptLists();$('from').textContent=kept.from;queueId=kept.id||'';widen(l_);resume=true;load(t,go,kept.pos||0);retry=go;atKey=kept.atKey;[heard,content,counted,won,votes=votes]=kept.n;posAt=kept.pos||0;
 };
 try{
  const r=indexedDB.open('lecteur',1);
  r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'key'});r.onerror=()=>say('Chrome n’arrive pas à ouvrir la mémoire de tes fichiers. Ferme le lecteur puis rouvre-le.');
- r.onsuccess=()=>{db=r.result;stay(db,'lecteur',x=>{db=x});const q=store('readonly').getAll();q.onsuccess=()=>{
-  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));unmore();forgetOld();draw();restore();measure();syncAll();scan();setTimeout(()=>healAll().finally(engraveAll),5000)}};
+ r.addEventListener('error',()=>filesIn=true);r.onsuccess=()=>{db=r.result;stay(db,'lecteur',x=>{db=x});const q=store('readonly').getAll();q.onsuccess=()=>{
+  files=q.result.concat(files.filter(t=>!q.result.some(x=>x.key===t.key)));unmore();forgetOld();draw();restore();filesIn=true;measure();syncAll();scan();setTimeout(()=>healAll().finally(engraveAll),5000)}};
 }catch(e){say('Ce navigateur ne garde pas les fichiers.')}
 
 // ---------- compte YouTube ----------
@@ -2596,7 +2607,7 @@ $('nmore').onclick=()=>cur&&sheet(cur);
 // Grand bouton de l'accueil : toujours une nouvelle musique, tirée au sort. Le titre en cours compte comme passé (choix de Pauline). Pause et reprise : la barre du bas.
 $('mix').onclick=()=>{
  let r=found();if(!r.length)return;const t=cur,may=votes,early=quick(),here=netOk()?r:r.filter(x=>x.file||offFile(x)),l=here.filter(x=>leadKey(x.key)!==leadKey(cur?.key||''));
- setQueue(r,'Titres likés');load(on('shuf')?pick(l.length?l:here.length?here:r):(here[0]||r[0]),true);if(early)vote(t,'s',-1,may);
+ setQueue(r,'Titres likés',searchId());load(on('shuf')?pick(l.length?l:here.length?here:r):(here[0]||r[0]),true);if(early)vote(t,'s',-1,may);
 };
 let picked=null;
 function sheet(t){
