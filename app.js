@@ -57,7 +57,11 @@ const byKey=()=>{const m=new Map();for(const t of yt)m.set(t.key,t);for(const t 
 const luOf=t=>Math.max(links[t.key]?.lu||0,links[t.orig&&!t.orig.hors?t.orig.key:t.key]?.lu||0);
 const chosen=g=>g.filter(t=>!t.no&&luOf(t)).sort((x,y)=>luOf(y)-luOf(x))[0];
 function regroup(){
- lead=new Map();under=new Map();const l=Object.entries(links).filter(([,x])=>x.to).sort(([x],[y])=>x<y?-1:1);if(!l.length)return; // toujours le même ordre : chaque appareil choisit le même titre principal
+ lead=new Map();under=new Map();const l=Object.entries(links).filter(([,x])=>x.to).sort(([x],[y])=>x<y?-1:1);
+ // Plusieurs fichiers fusionnés avec la même vidéo : un seul titre partout (choix de Pauline), sauf ceux qu'elle a séparés (« seul »).
+ const same=new Map();for(const t of files)if(t.orig&&!t.orig.hors&&!links[t.key]?.seul){const f=same.get(t.orig.key);f?f.push(t.key):same.set(t.orig.key,[t.key])}
+ for(const f of same.values())if(f.length>1){f.sort();for(const k of f.slice(1))l.push([k,{to:f[0]}])}
+ if(!l.length)return; // toujours le même ordre : chaque appareil choisit le même titre principal
  const by=byKey(),up=new Map(),id=k=>by.get(k)?.key||k,root=k=>{while(up.has(k))k=up.get(k);return k},sets=new Map();
  for(const [k,x] of l){const p=root(id(k)),q=root(id(x.to));if(p!==q)up.set(p,q)}
  for(const k of new Set(l.flatMap(([k,x])=>[id(k),id(x.to)]))){const t=by.get(k);if(!t)continue;const q=root(k);(sets.get(q)||sets.set(q,[]).get(q)).push(t)}
@@ -173,12 +177,23 @@ function fromName(n){ // [auteur, titre], ou null
  const k=whoIs();if(k.sides.has(n))return k.sides.get(n);
  const p=nameSides(n),x=p&&(turned(p,k)??k.flip?[p[1],p[0]]:p);k.sides.set(n,x);return x;
 }
+// Chaîne de paroles (7clouds…) : « Céline Dion - My Heart Will Go On (Lyrics) » est de Céline Dion, même si elle n'est pas encore dans la liste.
+const SUNG=/\b(lyrics?|lyrical|paroles|letra|sub espa[nñ]ol|karaok[eé])(?![\p{L}\p{N}])/iu,NOONE=/^\W*(nightcore|sped up|slowed|karaoke|tiktok|lyrics?|paroles|cover|remix|mix|playlist|best of|top \d+)\b/i;
+// « céline dion | d'amour ou d'amitié | lyrics | paroles » : mêmes règles, avec des barres.
+const videoSides=n=>nameSides(n)||(()=>{if(!SUNG.test(n)||!/[|｜•]/.test(n))return null;const l=n.split(/\s*[|｜•]\s*/).filter(x=>x&&x.replace(SUNG,'').replace(/[^\p{L}\p{N}]/gu,''));return l.length>1?[l[0],l[1]]:null})();
+const neat=n=>n===n.toLowerCase()?n.replace(/(^|[\s-])\p{L}/gu,x=>x.toUpperCase()):n; // tout en minuscules : on remet les majuscules
+const tidy=n=>{const x=n.replace(/\s*[([]([^)\]]*)[)\]]/g,(m,i)=>SUNG.test(i)?'':m).split(/\s*[|｜]\s*/)[0].replace(/\s+(official\s+)?(lyrics?|paroles)(\s+(video|vidéo))?\s*$/i,'').trim();return x===x.toLowerCase()?x.replace(/\p{L}/u,y=>y.toUpperCase()):x};
+function sungBy(name,p,own,chan){
+ if(!SUNG.test(name)&&!/lyrics|paroles|^7clouds$/i.test(chan)||/\b(official|officiel)/i.test(name)||p.some(x=>slug(x)===own))return ''; // vidéo officielle, ou chaîne de l'artiste : rien à corriger
+ const who=(SUNG.test(p[0])&&!SUNG.test(p[1])?p[1]:p[0]).replace(/\s*[(\[][^)\]]*[)\]]/g,'').trim();return NOONE.test(who)?'':who;
+}
 const rawParts=t=>{
  if(t.id){ // vidéo « 50 Cent - P.I.M.P (Lyrics) » publiée par une autre chaîne : rangée chez l'artiste s'il est connu dans la liste
-  const x={title:t.tag?.title||t.name,artist:t.tag?.artist||t.artist||''};if(!/\s[-–—]\s/.test(t.name))return x;
+  const x={title:t.tag?.title||t.name,artist:t.tag?.artist||t.artist||''};const p=videoSides(t.name);if(!p)return x;
   const k=whoIs(),id='y\n'+t.name+'\n'+x.artist;let who=k.sides.get(id);
-  if(who===undefined){const p=nameSides(t.name),own=slug(x.artist),A=p&&k.names.has(slug(p[0])),B=p&&k.names.has(slug(p[1]));who=p&&A!==B&&own!==slug(A?p[0]:p[1])?(A?p[0]:p[1]):'';k.sides.set(id,who)}
-  return who?{...x,artist:who}:x;
+  if(who===undefined){const own=slug(x.artist),A=p&&k.names.has(slug(p[0])),B=p&&k.names.has(slug(p[1]));who=p&&A!==B&&own!==slug(A?p[0]:p[1])?(A?p[0]:p[1]):p&&A===B?sungBy(t.name,p,own,x.artist):'';k.sides.set(id,who)}
+  if(!who)return x;const rest=slug(who)===slug(p[1])?p[0]:p[1]; // vidéo de paroles : le titre ne garde que la chanson
+  return {title:!t.tag?.title&&SUNG.test(t.name)&&tidy(rest)||x.title,artist:neat(who)};
  }
  const g=t.tag||{};if(g.title&&g.artist&&slug(g.artist)!==slug(g.title))return {title:g.title,artist:g.artist};
  const m=fromName(t.name),twin=g.artist&&g.title; // le titre recopié dans la case artiste ne compte pas, sauf si c'est un artiste connu
@@ -301,7 +316,7 @@ function row(t,rows,from,id){
  const li=document.createElement('li'),b=document.createElement('button');li.dataset.key=t.key;li.track=t;li.classList.toggle('hasfile',!!t.id&&(under.get(t.key)||[]).some(x=>x.file));
  b.className='t';b.append(art(t),label(t));b.onclick=()=>{setQueue(rows,from,id);load(t,true)};li.append(b);
  if(t.id)li.append(btn('x sh','Partager '+t.name,'share',()=>share(t)));
- if(t.orig||under.has(t.key))li.append(btn('x sh','Titres fusionnés : '+parts(t).title,'merge',()=>openFused(t)));
+ if(undoable(t))li.append(btn('x sh','Titres fusionnés : '+parts(t).title,'merge',()=>openFused(t)));
  li.append(btn('x','Options de '+t.name,'dots',()=>sheet(t)));
  return li;
 }
@@ -391,7 +406,7 @@ function drawLib(){
  $('lempty').children[1].textContent=q?'Vérifie l’orthographe.':old?'Actualise tes titres likés une fois pour récupérer leurs albums.':'Ils apparaîtront avec tes titres.';
 }
 function drawNo(){
- const q=$('lq').value.trim(),is=matcher(q),l=[...yt.filter(t=>t.no).map(t=>[t,'Seulement sur YouTube Music']),...json('yt-gone',[]).map(t=>[{...t,key:'yt:'+t.id,name:t.name||'Titre inconnu'},'Supprimé ou privé'])];
+ const q=$('lq').value.trim(),is=matcher(q),l=[...(regroup(),yt).filter(t=>t.no&&!lead.has(t.key)).map(t=>[t,'Seulement sur YouTube Music']),...json('yt-gone',[]).map(t=>[{...t,key:'yt:'+t.id,name:t.name||'Titre inconnu'},'Supprimé ou privé'])];
  const shown=l.filter(([t])=>!q||is(hay(t)));
  $('lcount').textContent=many(l.length,'titre')+' • touche un titre pour l’ouvrir dans YouTube Music';
  paint($('llist'),shown,([t,why])=>{
@@ -1125,6 +1140,8 @@ function refused(code){
  const t=cur;if(!t?.id)return;
  if(![100,101,150].includes(code))return say('YouTube ne peut pas lire ce titre (erreur '+code+').');
  const mine=yt.find(x=>x.key===t.key);if(mine){mine.no='err';set('yt-tracks',JSON.stringify(yt))}
+ const other=groupOf(t).find(x=>x!==t&&x.key!==t.key&&!x.no);
+ if(other&&++refusals<=5){const k=atKey;links[other.key]={...links[other.key],lu:Date.now()};keepLinks();load(other,true);atKey=leadKey(k);syncSoon();return say('« '+parts(t).title+' » ne se lit plus sur YouTube : l’autre version fusionnée prend le relais.')}
  upnext=upnext.filter(x=>x.key!==t.key);const next=mixAt+1;mixed=mixed.filter((x,i)=>i<next||x.key!==t.key);
  const go=++refusals<=5&&coming().some(x=>x.key!==t.key)&&step(1);
  purge(new Set([t.key]));draw();if(layers.includes('fileq'))drawQueue();
@@ -1479,7 +1496,13 @@ function unmore(){
 // Une fusion se défait pendant 60 jours, puis elle est définitive. Celles faites avant la version 73 comptent à partir de sa première ouverture.
 const DAYS=60,firstDay=+get('fusion-debut')||(()=>{const n=Date.now();set('fusion-debut',n);return n})();
 const daysLeft=since=>Math.max(0,Math.ceil(DAYS-(Date.now()-since)/864e5));
-const tiedAt=t=>{const x=links[t.key]?.to?links[t.key]:links[keyOf(t)];return x?.since||firstDay};
+const tiedAt=t=>{
+ const x=links[t.key]?.to?links[t.key]:links[keyOf(t)];if(x?.to)return x.since||firstDay;
+ const m=leadKey(t.key),s=[m,...(under.get(m)||[]).map(u=>u.key)].map(k=>links[k]?.to&&links[k].since).filter(Boolean);return s.length?Math.min(...s):t.le||firstDay;
+};
+// Une fusion définitive ne laisse plus de trace à l'écran : ni icône, ni liste (choix de Pauline). Les titres restent réunis.
+const origLeft=t=>t.orig&&!t.orig.hors?daysLeft(t.le||firstDay):0;
+const undoable=t=>origLeft(t)>0||(under.get(t.key)||[]).some(u=>daysLeft(tiedAt(u))>0||origLeft(u)>0);
 // Passé ce délai, le souvenir des écoutes d'avant ne sert plus.
 function forgetOld(){let n=0;for(const t of files)if(t.orig&&parts_[t.key]&&!daysLeft(t.le||firstDay)){delete parts_[t.key];n++}if(n)set('fusions',JSON.stringify(parts_))}
 const groupOf=t=>{regroup();const m=byKey().get(leadKey(t.key))||t;return [m,...(under.get(m.key)||[])]};
@@ -1499,13 +1522,14 @@ async function joinAll(list,quiet){
  f||=list[0];if(l.length>1)tie(l,f);for(const t of l)if(t.file&&!t.here){t.here=true;await saveFile(t)}
  if(!quiet){keepLinks();syncSoon()}return f;
 }
+const twinsOf=t=>groupOf(t).filter(x=>x!==t&&x.orig&&x.orig.key===t.orig?.key); // autres fichiers fusionnés avec la même vidéo
 // Choisit la version lue d'un groupe. y : le titre YouTube dont le fichier t avait pris la place ; il redevient un titre du même groupe.
 async function pickPlayed(t,y){
  const l=groupOf(t),at=Date.now();let main=t;
  if(y){
-  const since=t.le||firstDay,added=t.at;await unswap(t);t.at=added;main=yt.find(x=>x.id===y.id);if(!main){keepLinks();return t} // la synchronisation vient de changer ce groupe
+  const since=t.le||firstDay,added=t.at,twins=twinsOf(t).map(x=>[x,x.le||firstDay,x.at]);await unswap(t);t.at=added;for(const [x,,at_] of twins){await unswap(x);x.at=at_}main=yt.find(x=>x.id===y.id);if(!main){keepLinks();return t} // la synchronisation vient de changer ce groupe
   tie([...l,main],main);
-  links[t.key].since=since;await saveFile(t);
+  links[t.key].since=since;await saveFile(t);for(const [x,le] of twins){if(links[x.key])links[x.key].since=le;await saveFile(x)}
  }else if(t.file&&!t.orig){ // retour au fichier : il reprend les infos et la photo du titre YouTube, sans repartir pour 60 jours
   const z=l.find(x=>x.id&&t.solo?.includes(x.id));
   if(z){const since=tiedAt(t);swapOn=cur===z&&playing();delete links[z.key]?.lu;await replaceBy(z,t.file,t);t.le=since;if(l.length>2)tie(l.filter(x=>x!==z),t);await saveFile(t)}
@@ -1516,11 +1540,11 @@ async function pickPlayed(t,y){
 async function apart(t){ // t quitte son groupe, les autres restent ensemble
  const g=groupOf(t),rest=g.filter(x=>x!==t),at=Date.now();
  if(rest.length>1)tie(rest,rest[0]);else if(rest[0])for(const k of [rest[0].key,keyOf(rest[0])])if(links[k])links[k]={to:'',at};
- for(const k of new Set([t.key,keyOf(t)]))links[k]={to:'',at};
+ for(const k of new Set([t.key,keyOf(t)]))links[k]={to:'',at,...(k===t.key&&t.orig&&{seul:1})};
  keepLinks();syncSoon();
 }
 async function apartOrig(t){ // le titre YouTube d'un fichier s'en va, le fichier garde le reste du groupe
- const y=t.orig,g=groupOf(t);await unswap(t);if(g.length>1){tie(g,g[0]);links[y.key]={to:'',at:Date.now()}}
+ const y=t.orig,g=groupOf(t),twins=twinsOf(t);await unswap(t);for(const x of twins)await unswap(x);if(g.length>1){tie(g,g[0]);links[y.key]={to:'',at:Date.now()}}
  keepLinks();syncSoon();
 }
 // ---------- infos des fichiers retrouvées sur YouTube, même hors des J'aime ----------
@@ -1593,12 +1617,13 @@ setTimeout(lookUp,15000);setInterval(lookUp,6e4);
 let fused=null,picking=false;
 function openFused(t){fused=t;drawFused();show('fusesheet')}
 function drawFused(){
- const g=groupOf(fused),rows=[],line=(x,name,under_,go,since,on_,pick_)=>{const left=since?daysLeft(since):0;if(go){under_+=left?' • séparable '+left+' j':' • fusion définitive';if(!left)go=null}const li=document.createElement('li'),d=document.createElement(pick_?'button':'div'),l=label_(x);l.children[0].textContent=name;l.children[1].textContent=(on_?'Version lue • ':'')+under_;d.className='t';d.append(art(x),l);li.append(d);li.classList.toggle('lu',!!on_);
+ const g=groupOf(fused),rows=[],seen=new Set(),line=(x,name,under_,go,since,on_,pick_)=>{const left=since?daysLeft(since):0;if(go){under_+=left?' • séparable '+left+' j':' • fusion définitive';if(!left)go=null}const li=document.createElement('li'),d=document.createElement(pick_?'button':'div'),l=label_(x);l.children[0].textContent=name;l.children[1].textContent=(on_?'Version lue • ':'')+under_;d.className='t';d.append(art(x),l);li.append(d);li.classList.toggle('lu',!!on_);
   if(pick_){d.setAttribute('aria-label','Lire cette version : '+name);d.onclick=async()=>{if(picking)return;picking=true;try{fused=await pick_();drawFused();say('Cette version sera lue à partir de maintenant.')}finally{picking=false}}}
-  if(go){const b=document.createElement('button');b.className='pill';b.textContent='Séparer';b.setAttribute('aria-label','Séparer '+name);b.onclick=async()=>{await go();fused=g.find(x=>groupOf(x).length>1||x.orig);if(fused)drawFused();else await back();say('« '+name+' » est de nouveau à part.')};li.append(b)}return li};
+  if(go){const b=document.createElement('button');b.className='pill';b.textContent='Séparer';b.setAttribute('aria-label','Séparer '+name);b.onclick=async()=>{await go();fused=g.find(x=>undoable(groupOf(x)[0]));if(fused)drawFused();else await back();say('« '+name+' » est de nouveau à part.')};li.append(b)}return li};
  for(const t of g){
+  if(t!==g[0]&&!daysLeft(tiedAt(t))&&!origLeft(t))continue; // définitif : effacé de la liste
   const on_=t===g[0],go=on_?null:()=>apart(t),since=go&&tiedAt(t),pick_=on_||t.no?null:()=>pickPlayed(t);
-  if(t.file){rows.push(line({key:t.key,name:t.name,tag:t.orig?t.was:t.tag},t.edit?.title||(t.orig?t.name:parts(t).title),'Fichier'+(t.dur?' • '+fmt(t.dur):''),go,since,on_,pick_));rows.at(-1).append(btn('x','Modifier les infos du fichier','pencil',()=>openEdit(t)));if(t.orig)rows.push(line(t.orig,parts(t.orig).title,'YouTube • '+sub(t.orig),()=>apartOrig(t),t.le||firstDay,false,t.orig.hors||t.orig.no?null:()=>pickPlayed(t,t.orig)))}
+  if(t.file){rows.push(line({key:t.key,name:t.name,tag:t.orig?t.was:t.tag},t.edit?.title||(t.orig?t.name:parts(t).title),'Fichier'+(t.dur?' • '+fmt(t.dur):''),go,since,on_,pick_));rows.at(-1).append(btn('x','Modifier les infos du fichier','pencil',()=>openEdit(t)));if(origLeft(t)&&!seen.has(t.orig.key)&&seen.add(t.orig.key))rows.push(line(t.orig,parts(t.orig).title,'YouTube • '+sub(t.orig),()=>apartOrig(t),t.le||firstDay,false,t.orig.hors||t.orig.no?null:()=>pickPlayed(t,t.orig)))}
   else rows.push(line(t,parts(t).title,'YouTube • '+sub(t),go,since,on_,pick_));
  }
  $('flist').replaceChildren(...rows);
@@ -1958,28 +1983,43 @@ async function scan(){
 }
 // Originaux d'un titre dans les dossiers surveillés : [dossier, chemin/fichier]
 const originals=t=>watch.flatMap(w=>Object.entries(w.keys||{}).filter(([,k])=>k===t.key).map(([at])=>[w,at]));
-async function eraseOriginals(t,l=originals(t)){
+async function eraseOriginals(t,l=originals(t),fast){ // fast : droit déjà donné, dossiers déjà ouverts, suivi enregistré par l'appelant
  let done=0,failed=0,gone=0,why='';
  for(const [w,at] of l)try{
-  if(await w.handle.requestPermission({mode:'readwrite'})!=='granted')throw 0;
-  const way=at.split('/').filter(Boolean),name=way.pop();let d=w.handle;for(const x of way)d=await d.getDirectoryHandle(x);
+  if(!fast&&await w.handle.requestPermission({mode:'readwrite'})!=='granted')throw 0;
+  const way=at.split('/').filter(Boolean),name=way.pop(),open_=async()=>{let d=w.handle;for(const x of way)d=await d.getDirectoryHandle(x);return d},d=await(fast?fast.get(way.join('/'))||fast.set(way.join('/'),open_()).get(way.join('/')):open_());
   const f=await(await d.getFileHandle(name)).getFile();if(f.name+'|'+f.size!==t.key&&!(t.rev&&f.size===t.file.size&&await sameBytes(f,t.file)))throw {name:'modifié depuis'}; // un autre fichier a pris sa place : on n'y touche pas
-  await d.removeEntry(name);done++;delete w.keys[at];w.seen=w.seen.filter(x=>x!==at);await keepWatch(w);
- }catch(e){if(e?.name==='NotFoundError'){delete w.keys[at];keepWatch(w).catch(()=>{});gone++}else{failed++;why=e?.name||'droit refusé'}}
+  await d.removeEntry(name);done++;delete w.keys[at];if(!fast){w.seen=w.seen.filter(x=>x!==at);await keepWatch(w)}
+ }catch(e){if(e?.name==='NotFoundError'){delete w.keys[at];if(!fast)keepWatch(w).catch(()=>{});gone++}else{failed++;why=e?.name||'droit refusé'}}
  return [done,failed,gone,why];
 }
 // Un bouton « Supprimer les originaux » par dossier suivi, seulement pour les sons synchronisés, une fois la copie retrouvée entière dans Drive.
 const toClean=(w,p)=>{if(!w.dirs[p]?.on)return [];const by=new Map(files.map(t=>[t.key,t]));return Object.entries(w.keys||{}).flatMap(([at,k])=>{const t=at.slice(0,at.lastIndexOf('/'))===p&&by.get(k);return t?.drive?[[t,at]]:[]})};
+// Contenu du Drive, relu à chaque synchronisation : vieux de moins de 10 minutes, il sert tout de suite. Le Drive est long à répondre avec des milliers de titres.
+let driveList=null,driveAsk=null;
+const keepList=l=>{driveList={at:Date.now(),by:new Map(l.filter(f=>!f.supprime).map(f=>[f.id,f]))};return driveList.by};
+const askList=()=>driveAsk||=ask('fichiers',{}).then(r=>keepList(r.fichiers)).finally(()=>{driveAsk=null});
+const freshList=()=>driveList&&Date.now()-driveList.at<6e5?driveList.by:null;
+// La copie dans Drive est entière si elle a la taille du fichier du lecteur, ou celle de l'original (infos réécrites ici, pas encore renvoyées).
+const whole=(t,by)=>{const f=by?.get(t.drive);return !!f&&f.infos.key===t.key&&(f.taille===t.file.size||f.taille===+t.key.slice(t.key.lastIndexOf('|')+1))};
+let cleaning=null; // suppression en cours : {w, p, n, k, text}
+function cleanShow(text){if(text!==undefined)cleaning.text=text;const b=$('cleannow');if(!b)return;b.querySelector('b').textContent=cleaning.text;b.querySelector('i').style.width=cleaning.k/cleaning.n*100+'%'}
 async function cleanOriginals(w,p){
- const l=toClean(w,p),n=l.length;
- if(await w.handle.requestPermission({mode:'readwrite'}).catch(()=>'')!=='granted')return say('Chrome n’a pas donné le droit de supprimer dans ce dossier.');
- say('Vérification des copies dans ton Drive…');let there,done=0,gone=0,wait=0,bad=0,why='';
- try{there=new Map((await ask('fichiers',{})).fichiers.filter(f=>!f.supprime).map(f=>[f.id,f]))}catch(e){return say('Drive ne répond pas : rien n’a été supprimé.')}
- for(const [t,at] of l){
-  const f=there.get(t.drive);// la copie dans Drive est entière si elle a la taille du fichier du lecteur, ou celle de l'original (infos réécrites ici, pas encore renvoyées)
-  if(!f||f.infos.key!==t.key||f.taille!==t.file.size&&f.taille!==+t.key.slice(t.key.lastIndexOf('|')+1)){wait++;continue}
-  const x=await eraseOriginals(t,[[w,at]]);done+=x[0];bad+=x[1];gone+=x[2];why||=x[3];if((done+bad)%25===0)say('Suppression : '+(done+bad)+' sur '+n+'…');
- }
+ if(cleaning)return;const l=toClean(w,p),n=l.length;if(!n)return;
+ cleaning={w,p,n,k:0,text:'Préparation…'};drawWatch();let done=0,gone=0,wait=0,bad=0,why='';
+ try{
+  let by=freshList();const asked=askList().then(x=>by=x).catch(()=>null); // la question part pendant que Chrome demande le droit ; sa réponse sert dès qu'elle arrive
+  if(await w.handle.requestPermission({mode:'readwrite'}).catch(()=>'')!=='granted')return say('Chrome n’a pas donné le droit de supprimer dans ce dossier.');
+  const dirs=new Map(),dead=new Set(),count=()=>cleanShow('Suppression : '+cleaning.k.toLocaleString('fr')+' sur '+n.toLocaleString('fr')+'…'),keep=async()=>{w.seen=w.seen.filter(x=>!dead.has(x));await keepWatch(w)};let saved=0;
+  const run=async list=>{const late=[];let i=0;const one=async()=>{while(i<list.length){const [t,at]=list[i++];if(!whole(t,by)){late.push([t,at]);continue}const x=await eraseOriginals(t,[[w,at]],dirs);done+=x[0];bad+=x[1];gone+=x[2];why||=x[3];if(x[0]||x[2])dead.add(at);cleaning.k++;count();if(cleaning.k-saved>=100){saved=cleaning.k;await keep()}}};await Promise.all(Array.from({length:6},one));return late};
+  let left=by?(count(),await run(l)):l;
+  if(left.length){ // pas vus dans la dernière liste : on attend la réponse du Drive
+   if(!cleaning.k)cleanShow('Vérification des copies dans ton Drive…');
+   if(!await asked&&!done&&!gone)return say('Drive ne répond pas : rien n’a été supprimé.');
+   left=await run(left);wait=left.length;
+  }
+  await keep();
+ }finally{cleaning=null;drawWatch()}
  await scan();drawWatch();
  if(wait)syncSoon();
  const rest=[wait&&many(wait,'copie')+' pas encore à jour dans Drive : réessaie après la synchronisation',bad&&many(bad,'fichier')+' que l’appareil n’a pas voulu effacer ('+why+')'].filter(Boolean);
@@ -1987,9 +2027,10 @@ async function cleanOriginals(w,p){
  say(rest.length?many(done,'fichier')+' supprimé'+(done>1?'s':'')+' sur '+(n-gone)+'. Le détail est au-dessus de tes dossiers.':done+gone>1?(done+gone)+' originaux supprimés.':'Original supprimé.');
 }
 function cleanRow(w,p,n){
- const b=document.createElement('button'),s=document.createElement('span'),m=document.createElement('small');
- b.className='set clean';s.textContent=n>1?'Supprimer les '+n+' originaux synchronisés':'Supprimer l’original synchronisé';m.textContent='Du dossier « '+dirName(w,p)+' ». Le lecteur et ton Drive '+(n>1?'les':'le')+' gardent.';s.append(m);b.append(s);
- b.onclick=async()=>{b.disabled=true;await cleanOriginals(w,p);b.disabled=false};return b;
+ const b=document.createElement('button'),s=document.createElement('span'),m=document.createElement('small'),mine=cleaning?.w===w&&cleaning.p===p;b.className='set clean';b.disabled=!!cleaning;
+ if(mine){const x=document.createElement('b'),i=document.createElement('i');b.id='cleannow';x.textContent=cleaning.text;i.style.width=cleaning.k/cleaning.n*100+'%';m.textContent='Garde le lecteur ouvert.';s.append(x,m);b.append(s,i);return b}
+ s.textContent=n>1?'Supprimer les '+n+' originaux synchronisés':'Supprimer l’original synchronisé';m.textContent='Du dossier « '+dirName(w,p)+' ». Le lecteur et ton Drive '+(n>1?'les':'le')+' gardent.';s.append(m);b.append(s);
+ b.onclick=()=>cleanOriginals(w,p);return b;
 }
 // ---------- remettre les fichiers du lecteur dans un vrai dossier de cet appareil ----------
 // Chaque musique une seule fois (une ligne = un fichier), et seulement si elle n'est ni dans ce dossier ni dans un dossier suivi.
@@ -2059,7 +2100,7 @@ function drawWatch(){
  if(!scanning)$('wstat').textContent='';drawTally();drawCounts();
  const sent_=new Set(files.filter(t=>t.drive).map(t=>t.key));
  $('wlist').replaceChildren(...watch.flatMap(w=>{
-  const n_=new Map();if(script_())for(const [at,k] of Object.entries(w.keys||{})){const p=at.slice(0,at.lastIndexOf('/'));if(w.dirs[p]?.on&&sent_.has(k))n_.set(p,(n_.get(p)||0)+1)} // originaux déjà copiés, comptés en un seul passage
+  const n_=new Map();if(script_())for(const [at,k] of Object.entries(w.keys||{})){const p=at.slice(0,at.lastIndexOf('/'));if(w.dirs[p]?.on&&sent_.has(k))n_.set(p,(n_.get(p)||0)+1)}if(cleaning?.w===w&&!n_.get(cleaning.p))n_.set(cleaning.p,1) // originaux déjà copiés, comptés en un seul passage
   const rows=Object.keys(w.dirs).sort().flatMap(p=>[dirRow(w,p,async v=>{w.dirs[p].on=v;await keepWatch(w);drawWatch();if(v)scan()}),...(n_.get(p)?[cleanRow(w,p,n_.get(p))]:[])]),p=document.createElement('p'),b=document.createElement('button'),n=document.createElement('span'),[safe,wait]=canDelete(w);
   p.className='hint';p.textContent=w.gone?'Dossier « '+w.name+' » introuvable : il a été déplacé ou supprimé.':!rows.length?'« '+w.name+' » : aucun fichier audio pour le moment.':!safe&&!wait?'':!script_()?many(safe+wait,'titre')+' gardés dans le lecteur, sur cet appareil seulement.':wait?many(wait,'titre')+' en attente de synchronisation : ne supprime pas encore les originaux.':'Tout est dans le lecteur et dans ton Drive ('+many(safe,'titre')+') : '+'tu peux supprimer les originaux.';
   b.className='set';n.textContent='Ne plus surveiller « '+w.name+' »';b.append(n);b.onclick=()=>{watch=watch.filter(x=>x!==w);locked=locked.filter(x=>x!==w);watchStore('readwrite').delete(w.id);drawWatch();say('Les titres déjà ajoutés restent dans le lecteur.')};
@@ -2084,7 +2125,7 @@ setInterval(()=>{if(!document.hidden&&watch.length)scan()},3e5);
 // Écran gardé allumé pendant un import ou une synchronisation : si l'appareil s'endort, Android met tout en pause.
 let awake=null;
 setInterval(async()=>{
- const busy=scanning||syncBusy||putting;if(!navigator.wakeLock)return;
+ const busy=scanning||syncBusy||putting||cleaning;if(!navigator.wakeLock)return;
  if(busy&&!awake&&!document.hidden)try{awake=await navigator.wakeLock.request('screen');awake.onrelease=()=>awake=null}catch(e){}
  if(!busy&&awake){awake.release().catch(()=>{});awake=null}
 },4000);
@@ -2106,7 +2147,7 @@ async function syncAll(){
  try{try{await syncStats()}catch(e){if(e.wrong||old_(e))throw e;bad=e} // des écoutes qui ne passent pas ne bloquent plus l'envoi des fichiers
   const wait=await syncFiles();if(bad)throw bad;
   drawWatch();status('Synchronisé à '+new Date().toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'})+(wait?' • '+wait:''));
- }catch(e){syncErr=old_(e)?'le script Google est à mettre à jour':e.message;drawWatch();if(e.wrong)$('gsf').hidden=false;status(old_(e)?'Synchronisation : le script Google est à mettre à jour.':'Synchronisation interrompue : '+e.message)}
+ }catch(e){syncErr=old_(e)?'le script Google est à mettre à jour':e.message;drawWatch();if(e.wrong)$('gsf').hidden=!($('gsbox').open=true);status(old_(e)?'Synchronisation : le script Google est à mettre à jour.':'Synchronisation interrompue : '+e.message)}
  syncBusy=false;todo=null;if(!$('settings').hidden)drawCounts();if(again_){again_=false;syncSoon()}
 }
 // Où sont les fichiers : dans le Drive, ou encore sur un seul appareil. Chaque appareil partage la liste (raccourcie) de ce qui lui reste à envoyer.
@@ -2121,15 +2162,17 @@ function drawCounts(){
  let l=[{nom:deviceName,me:true,all:set_(owned())}];
  const rest=Object.values(others).filter(x=>typeof x.attente==='string').map(x=>({nom:x.nom||'Autre appareil',le:x.le||0,...(typeof x.tous==='string'?{all:set_(x.tous)}:{wait:set_(x.attente),ici:x.ici||0})})).sort((x,y)=>y.le-x.le);
  for(const x of rest)if(now-x.le<6048e5||!l.some(y=>y.nom===x.nom))l.push(x); // une ancienne installation du même appareil ne compte plus
- const n=new Map(),out=[],line=(x,v)=>{const p=document.createElement('p'),b=document.createElement('b');p.textContent=x;b.textContent=v===null?'—':v.toLocaleString('fr');p.append(b);out.push(p)},head=x=>{const h=document.createElement('h3');h.textContent=x;out.push(h)};
+ const n=new Map(),out=[],line=(x,v)=>{const p=document.createElement('p'),b=document.createElement('b');p.textContent=x;b.textContent=v===null?'—':v.toLocaleString('fr');p.append(b);out.push(p)},head=x=>{const h=document.createElement('h3');h.textContent=x;out.push(h)},box_=n=>{const d=document.createElement('div');d.className='dev';d.append(...out.splice(n));out.push(d)};
  for(const d of l){d.only=[...d.all||d.wait].filter(k=>!D?.has(k));for(const k of d.only)n.set(k,(n.get(k)||0)+1)}
  line('Titres dans ton Drive',D?D.size:null);
  for(const d of l.sort((x,y)=>y.nom.localeCompare(x.nom,'fr'))){ // même ordre sur les deux
+  const from=out.length;
   head(d.nom+(d.me?' (cet appareil)':''));
   line('Titres dans cet appareil',d.all?d.all.size:d.ici+d.wait.size);
   line('Pas encore dans le Drive',D?d.only.filter(k=>n.get(k)===1).length:null);
   line('Manquants par rapport au Drive',D?d.all?[...D].filter(k=>!d.all.has(k)).length:Math.max(0,D.size-d.ici-(d.wait.size-d.only.length)):null);
   if(!d.me&&d.le){const p=document.createElement('p'),t=new Date(d.le);p.className='hint';p.textContent='Dernier changement reçu : '+(dayOf(t)===dayOf(new Date())?'aujourd’hui':frDay(t,{day:'numeric',month:'long'}))+' à '+t.toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'})+'.';out.push(p)}
+  box_(from);
  }
  const both=[...n.values()].filter(x=>x>1).length;
  if(both){head('Sur plusieurs appareils');line('Pas encore dans le Drive',both)}
@@ -2232,7 +2275,7 @@ let followLater=0;const follow=()=>{if(!$('settings').hidden)followLater||=setTi
 async function syncFiles(){
  for(const id of json('sync-suppr',[])){try{await ask('supprimer',{id})}catch(e){if(e.cut||old_(e))throw e;if(!/404/.test(e.message))continue}set('sync-suppr',JSON.stringify(json('sync-suppr',[]).filter(x=>x!==id)))}
  // suppression refusée par Drive : elle sera retentée, sans bloquer les envois ni faire revenir le titre
- const listed=(await ask('fichiers',{})).fichiers,dying=new Set(json('sync-suppr',[])),remote=listed.filter(f=>f.infos.key&&!dying.has(f.id)),live_=new Map();
+ const listed=(await ask('fichiers',{})).fichiers;keepList(listed);const dying=new Set(json('sync-suppr',[])),remote=listed.filter(f=>f.infos.key&&!dying.has(f.id)),live_=new Map();
  // Même morceau deux fois dans le Drive (envoyé par les deux appareils en même temps) : tous gardent la même copie, l'autre part à la corbeille du Drive.
  const newer=(x,y)=>(x.infos.rev||0)-(y.infos.rev||0)||(x.infos.edit?.at||0)-(y.infos.edit?.at||0)||(x.infos.le||0)-(y.infos.le||0)||(x.id<y.id?1:-1),twice=[];
  for(const f of remote)if(!f.supprime){const k=f.infos.key,o=live_.get(k),win=!o||newer(f,o)>0;if(o)twice.push(win?o:f);if(win)live_.set(k,f)}
@@ -2363,7 +2406,7 @@ document.addEventListener('visibilitychange',auto);
  },{passive:true});
  document.addEventListener('touchcancel',()=>{if(y!==null&&far)say('');y=null},{passive:true});
 }
-const showLinked=()=>{const y=!!script_();$('oldkey').hidden=y;$('gsoff').hidden=$('syncnow').hidden=!y;$('gsf').hidden=y;$('gsok').hidden=!y;$('gson').hidden=y||!json('gs-avant',null)};
+const showLinked=()=>{const y=!!script_();$('oldkey').hidden=y;$('gsoff').hidden=$('syncnow').hidden=!y;$('gsf').hidden=y;$('gsok').hidden=!y;$('gsbox').open=!y;$('gson').hidden=y||!json('gs-avant',null)};
 // Deuxième copie de la connexion, dans une autre mémoire du navigateur : si la première disparaît sans que Pauline ait déconnecté, elle est remise.
 const spare=(mode,f)=>new Promise(ok=>{try{const r=indexedDB.open('connexion',1);r.onupgradeneeded=()=>r.result.createObjectStore('c');r.onerror=()=>ok();r.onsuccess=()=>{const d=r.result,q=f(d.transaction('c',mode).objectStore('c'));q.onsuccess=()=>{ok(q.result);d.close()};q.onerror=()=>{ok();d.close()}}}catch(e){ok()}});
 const keepScript=()=>{if(script_()){const x=[get('gs-url'),get('gs-code')];set('gs-avant',JSON.stringify(x));return spare('readwrite',o=>o.put(x,'script'))}};
@@ -2379,7 +2422,7 @@ async function link(u,c){
  say('Connexion au script…');set('gs-url',u);set('gs-code',c);
  // deux demandes : la connexion n'est gardée que si les deux réponses sont les bonnes
  return ask('durees',{ids:[]}).then(()=>ask('fichiers',{})).then(()=>{keepScript();$('gsurl').value=$('gscode').value='';showLinked();sync();oldScript=false;syncAll();tellNow()},
-  x=>{set('gs-url',was[0]);set('gs-code',was[1]);showLinked();if(x.wrong)$('gsf').hidden=false;say('Connexion impossible : '+x.message)});
+  x=>{set('gs-url',was[0]);set('gs-code',was[1]);showLinked();if(x.wrong)$('gsf').hidden=!($('gsbox').open=true);say('Connexion impossible : '+x.message)});
 }
 $('gsf').onsubmit=e=>{
  e.preventDefault();const u=$('gsurl').value.trim(),c=$('gscode').value.trim();
@@ -2531,7 +2574,7 @@ $('sartist').onclick=()=>openPage('artist',artistKey(picked));
 $('by').onclick=()=>{if(!cur)return;const l=artistsOf(cur);if(l.length>1)sheet(cur);else if(l.length)openPage('artist',artistKey(cur))};
 $('salbum').onclick=()=>openPage('album',albumKey(picked));
 $('old').onclick=()=>$('sync').click();
-$('gear').onclick=()=>{drawTally();drawCounts();show('settings')};
+$('gear').onclick=()=>{drawTally();drawCounts();show('settings');if(script_()&&navigator.onLine&&!freshList()&&!syncBusy&&watch.some(w=>Object.keys(w.dirs).some(p=>toClean(w,p).length)))askList().catch(()=>{})}; // prêt avant de toucher « Supprimer »
 $('sclose').onclick=back;
 $('nmore').onclick=()=>cur&&sheet(cur);
 // Grand bouton : pause ou reprise s'il y a un titre en cours, sinon lecture de la liste.
@@ -2542,7 +2585,7 @@ $('mix').onclick=()=>{
 let picked=null;
 function sheet(t){
  picked=t;$('sdel').classList.remove('sure');$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t)+' • '+noteText(t);art(t,$('sart'));
- $('sunswap').hidden=groupOf(t).length<2&&!t.orig;$('ssave').hidden=$('sedit').hidden=!t.file;$('sdel').lastChild.data=t.file&&originals(t).length?'Supprimer du lecteur et de l’appareil':'Retirer du lecteur';$('snext').hidden=$('splay').hidden=!!t.no;$('sout').hidden=layers.at(-1)!=='plist'||!playlists[pageKey.plist];$('sback').hidden=t.no!=='err';$('sshare').hidden=$('smusic').hidden=!t.id;artistRows(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
+ $('sunswap').hidden=!undoable(groupOf(t)[0]);$('ssave').hidden=$('sedit').hidden=!t.file;$('sdel').lastChild.data=t.file&&originals(t).length?'Supprimer du lecteur et de l’appareil':'Retirer du lecteur';$('snext').hidden=$('splay').hidden=!!t.no;$('sout').hidden=layers.at(-1)!=='plist'||!playlists[pageKey.plist];$('sback').hidden=t.no!=='err';$('sshare').hidden=$('smusic').hidden=!t.id;artistRows(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
  show('sheet');
 }
 for(const id of ['sheet','sortsheet','fileq','pairsheet','fusesheet','joinsheet','editsheet','artsheet','dirsheet','sleepsheet','addsheet','namesheet','fillsheet','gsheet','rsheet'])$(id).onclick=e=>{if(e.target===$(id))back()};
