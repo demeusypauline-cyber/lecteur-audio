@@ -416,12 +416,12 @@ const NUM0=new Intl.NumberFormat('fr',{maximumFractionDigits:0}),NUM1=new Intl.N
 function drawRank(){
  const long=rankSpan!=='mid',note_=long?noteOf:midNote(),text=n=>'Note '+(n<10?NUM1:NUM0).format(n);
  for(const b of $('lspan').children)b.setAttribute('aria-pressed',(b.dataset.s==='long')===long);
- const q=$('lq').value.trim(),is=matcher(q),every_=Object.values(allPlays()),plays_=k=>every_.reduce((x,M)=>x+(M.t[k]?.[1]||0),0);
- const l=shown().map(t=>[t,note_(t),plays_(t.key)]).sort((x,y)=>y[1]-x[1]||y[2]-x[2]||cmp(parts(x[0]).title,parts(y[0]).title));
- const order=l.map(x=>x[0]),places=[];l.forEach((x,i)=>places.push(i&&text(x[1])===text(l[i-1][1])?places[i-1]:i+1)); // même note affichée : même numéro (1, 1, 3)
- const seen_=l.map((x,i)=>[...x,places[i]]).filter(([t])=>!q||is(hay(t)));
+ const q=$('lq').value.trim(),is=matcher(q),round=n=>n<10?Math.round(n*10)/10:Math.round(n);
+ // Un numéro par titre. Même note affichée : le plus récemment ajouté passe devant (choix de Pauline).
+ const l=newest(shown()).map(t=>[t,note_(t)]).sort((x,y)=>round(y[1])-round(x[1])),order=l.map(x=>x[0]);
+ const seen_=l.map((x,i)=>[...x,i+1]).filter(([t])=>!q||is(hay(t)));
  $('lcount').textContent=many(l.length,'titre')+' • en aléatoire : +20 % si tu écoutes 80 %, −20 % si tu passes avant 30 %';
- paint($('llist'),seen_,([t,n,,place])=>{const li=row(t,order,'Classement');li.style.counterSet='r '+place;li.querySelector('.s').textContent=[text(n),parts(t).artist].filter(Boolean).join(' • ');return li});
+ paint($('llist'),seen_,([t,n,place])=>{const li=row(t,order,'Classement');li.style.counterSet='r '+place;li.querySelector('.s').textContent=[text(n),parts(t).artist].filter(Boolean).join(' • ');return li});
  $('lplay').hidden=!l.length;$('lplay').onclick=()=>start(order,'Classement');
  $('lempty').hidden=seen_.length>0;$('lsync').hidden=true;
  $('lempty').children[0].textContent=q?'Aucun résultat':'Pas encore de classement';
@@ -605,7 +605,8 @@ const noteText=t=>'Note '+noteOf(t).toLocaleString('fr',{maximumFractionDigits:n
 const DAILY=['j','f','s','p','n'];
 let votes=false; // le titre en cours a-t-il le droit de changer sa note ? Décidé au moment où il est lancé.
 let deadNet=false;const netOk=()=>navigator.onLine&&!deadNet; // deadNet : le téléphone se croit connecté, mais plus rien ne passe
-const filesOnly=()=>!netOk()||document.hidden&&get('yt-fond')==='non'; // hors connexion, ou en arrière-plan quand YouTube s'y coupe
+// Hors écran, YouTube enchaîne seulement s'il y a déjà continué (yt-fond), et s'il n'a pas raté un démarrage depuis une semaine (yt-suite) : un essai raté laisse un silence, et Android peut endormir l'appli.
+const ytNext=()=>get('yt-fond')==='oui'&&Date.now()-(+get('yt-suite')||0)>6048e5,filesOnly=()=>!netOk()||document.hidden&&!ytNext(); // ou hors connexion
 const fairPlay=()=>on('shuf')&&!filesOnly();
 function vote(t,L,d,may=votes){if(may){mark_(L,t.key);score(t,d)}else mark_('n',t.key)}
 function mark_(L,k){const d=new Date(),M=plays[monthOf(d)]||={t:{},h:Array(24).fill(0),d:{}},D=(M[L]||={})[dayOf(d)]||={};D[k]=(D[k]||0)+1;dirty=true}
@@ -828,16 +829,22 @@ $('asel').append(...['',...new Set(FAMILIES.map(x=>x[0]))].sort((x,y)=>x.localeC
 function drawGenrePick(key){const x=genres[key],auto=!x?.[0]||!!x[1];$('asel').value=auto?'':x[0];$('asel').options[0].text=!auto?'Automatique':x?.[0]?x[0]+' (automatique)':'Non trouvé';
  $('asel').onchange=e=>{genres[key]=[e.target.value,0,Date.now()];set('genres',JSON.stringify(genres));genreWait=0;findGenres();drawPages();syncSoon()}}
 let genreAgain=null,genreSig=''; // pendant la recherche, seule cette partie est redessinée, et seulement si elle change : un geste en cours n'est pas coupé
-function drawGenres(songs,item){
- genreAgain=()=>drawGenres(songs,item);
+function drawGenres(songs){
+ genreAgain=()=>drawGenres(songs);
  const m=new Map();let all_=0,known=0;
  for(const s of songs){all_+=s.sec;const g=genreOf(s.t);if(!g)continue;known+=s.sec;const x=m.get(g)||m.set(g,{g,sec:0,who:new Map()}).get(g),n=mainArtist(s.t);x.sec+=s.sec;const w=x.who.get(n)||x.who.set(n,{sec:0,t:s.t}).get(n);w.sec+=s.sec}
- const l=[...m.values()].sort((x,y)=>y.sec-x.sec).slice(0,10),part=x=>{const n=Math.round(x*100);return n<1?'moins de 1 %':n+' %'};
+ const l=[...m.values()].sort((x,y)=>y.sec-x.sec),part=x=>{const n=Math.round(x*100);return n<1?'moins de 1 %':n+' %'};
  $('rgenh').textContent=!known?!navigator.onLine?'Les genres seront cherchés au retour d’internet.':genreBusy||!genreWait?'Recherche du genre de tes artistes…':'Aucun genre trouvé pour le moment. Nouvel essai tout seul plus tard.':(genreBusy?'Recherche en cours… ':'')+(known/all_>.995?'':'Genre connu pour '+Math.min(99,Math.round(known/all_*100))+' % de ton écoute. ')+'Touche un genre pour voir ses titres. Source : MusicBrainz.';
  const sig=l.map(x=>x.g+x.sec+[...x.who.keys()]).join()+known;if(sig===genreSig&&$('rgenres').children.length===l.length)return;genreSig=sig;
- $('rgenres').replaceChildren(...l.map(x=>{const who=[...x.who].filter(([n])=>n).sort((a,b)=>b[1].sec-a[1].sec),li=item(who[0]?.[1].t||songs[0].t,x.g,[part(x.sec/known),spent(x.sec),who.slice(0,2).map(([n])=>n).join(', ')].filter(Boolean).join(' • '),()=>openPage('plist','genre:'+x.g)),b=document.createElement('span'),i=document.createElement('i');
-  b.className='gbar';i.style.width=Math.max(1,x.sec/known*100)+'%';b.append(i);li.querySelector('.lbl').append(b);return li}));
+ // Comme les récaps des grandes applis : le premier en très grand, puis des bandes d'autant plus hautes que le genre est écouté ; les suivants en petites étiquettes.
+ $('rgenres').replaceChildren(...l.map((x,i)=>{
+  const who=[...x.who].filter(([n])=>n).sort((a,b)=>b[1].sec-a[1].sec),li=document.createElement('li'),b=document.createElement('button'),add=(cl,text)=>{const e=document.createElement('span');e.className=cl;e.textContent=text;b.append(e);return e},share=x.sec/known;
+  li.style.setProperty('--h',share.toFixed(3));li.style.setProperty('--i',i);b.onclick=()=>openPage('plist','genre:'+x.g);
+  if(!i)add('gtop','Ton genre n° 1');add('n',x.g);add('gpart',part(share));
+  if(i<5){add('s',[spent(x.sec),who.slice(0,i?2:3).map(([n])=>n).join(', ')].filter(Boolean).join(' • '));const f=add('gfaces','');f.setAttribute('aria-hidden','true');f.append(...who.slice(0,i?2:3).map(([,w])=>art(w.t)))}
+  li.append(b);return li}));
 }
+if('IntersectionObserver'in window){const o=new IntersectionObserver(e=>{if(e.some(x=>x.isIntersecting)&&$('rgenres').children.length){$('rgenres').classList.add('unfold');o.disconnect()}},{threshold:.15});o.observe($('rgenres'))} // les bandes se déplient une fois, quand on arrive dessus
 // Demande les genres manquants, dix artistes à la fois, les plus écoutés d'abord. MusicBrainz souvent occupé : on attend, puis on réessaie plus tard.
 async function findGenres(){
  if(genreBusy||!navigator.onLine||Date.now()<genreWait)return;
@@ -929,7 +936,7 @@ function drawRecap_(){
   const hist=past?[]:history_(sum,inSpan);
   $('rsongs').replaceChildren(...songs.slice(0,10).map((s,i)=>{const li=item(s.t,parts(s.t).title,[parts(s.t).artist,spent(s.sec)].filter(Boolean).join(' • '),s.t.gone?null:()=>{setQueue(best,name);load(s.t,true)});li.dataset.key=s.t.key;if(!s.t.gone)li.track=s.t;const m=moved_(hist,s.t.key,i+1);if(m)li.append(m);return li}));
   $('rartists').replaceChildren(...artists.slice(0,10).map(g=>item(g.t,g.name,spent(g.sec),()=>openPage('artist',g.k),true)));
-  drawGenres(songs,item);
+  drawGenres(songs);
   $('ralb').hidden=!albums.length;
   $('ralbums').replaceChildren(...albums.slice(0,10).map(g=>item(g.t,albumOf(g.t),parts(g.t).artist+' • '+spent(g.sec),()=>openPage('album',g.k))));
  }
@@ -1167,14 +1174,15 @@ async function load(t,go,at=0){
   try{const p=await getPlayer();if(cur!==t)return;go?p.loadVideoById(t.id,at):p.cueVideoById(t.id,at);rating()}catch(e){}
  }else{
   if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(t.file);a.src=url;a.playbackRate=+$('rate').value;
-  if(go)a.play().catch(e=>{if(e.name==='NotAllowedError')say('Appuie sur Lecture.')});
+  if(go)a.play().catch(e=>{if(e.name!=='NotAllowedError')return;if(document.hidden)setTimeout(()=>{if(cur===t&&a.paused)a.play().catch(()=>{})},1000);else say('Appuie sur Lecture.')});
   ui();mark();
  }
  if(layers.includes('fileq'))drawQueue();
 }
 function toggle(){
  leave=bgTry=0; // pause voulue : elle ne dit rien sur l'arrière-plan
- if(cur?.id&&!playing()&&!bgPlays(cur)&&bgStep())return;
+ if(playing()||loading())bgStop('toi');
+ if(cur?.id&&!playing()&&(!netOk()||document.hidden&&get('yt-fond')==='non')&&!bgPlays(cur)&&bgStep())return;
  if(!cur){const r=found();if(!r.length)return say('Ajoute d’abord un titre.');setQueue(r,'Titres likés');return load(r[0],true)}
  if(cur.id&&!playing()&&offFile(cur))return void load(cur,true,time()||startAt);
  if(cur.id){if(player?.getPlayerState?.()===1||loading()&&player?.pauseVideo){asked=0;player.pauseVideo();return}if(!ytOk())return load(cur,true);player.playVideo()}
@@ -1184,17 +1192,32 @@ const on=id=>$(id).getAttribute('aria-pressed')==='true';
 // ---------- arrière-plan : on observe si YouTube continue quand l'appli n'est plus à l'écran, sans jamais le forcer ----------
 // 'yt-fond' : 'oui' ou 'non', propre à cet appareil, revu à chaque sortie de l'appli avec un titre YouTube en cours.
 let leave=0,leavePos=0,bgTry=0;
+// 'yt-suite' : moment du dernier titre YouTube qui n'a pas réussi à démarrer hors de l'écran.
 const bgFound=v=>{leave=bgTry=0;if(get('yt-fond')!==v)set('yt-fond',v)};
 // Titre fusionné dont la version lue est YouTube : sans internet, son fichier joue à sa place (demande de Pauline). Son choix revient avec la connexion.
 const offFile=t=>t.id&&!netOk()?(under.get(t.key)||[]).find(x=>x.file):undefined;
 const bgPlays=t=>!t.id||!filesOnly()||!!offFile(t);
-document.addEventListener('visibilitychange',()=>{bgTry=0;leave=document.hidden&&cur?.id&&playing()?Date.now():0;leavePos=leave?time():0});
+document.addEventListener('visibilitychange',()=>{if(bgTry&&!document.hidden&&!playing()&&Date.now()-bgTry>3000)set('yt-suite',Date.now());bgTry=0;leave=document.hidden&&cur?.id&&playing()?Date.now():0;leavePos=leave?time():0});
 function ytPaused(){if(document.hidden&&leave&&Date.now()-leave<12000)bgFound('non')} // coupé par YouTube juste après la sortie
 setInterval(()=>{
  if(!document.hidden||!cur?.id)return;
  if(leave&&Date.now()-leave>=12000){if(playing()&&(inAd()||time()-leavePos>3))bgFound('oui');else leave=0}
- if(bgTry&&Date.now()-bgTry>=12000){if(playing())bgFound('oui');else{bgFound('non');step(1)}} // titre YouTube qui ne démarre pas en arrière-plan
+ if(bgTry&&Date.now()-bgTry>=7000){bgTry=0;if(playing())bgFound('oui');else{if(player?.getPlayerState?.()!==3)set('yt-suite',Date.now());if(upnext.concat(queue).some(t=>t!==cur&&bgPlays(t)))step(1)}} // titre YouTube qui ne démarre pas en arrière-plan : un fichier prend la suite
 },1000);
+// Pourquoi la musique s'est arrêtée hors de l'écran : noté pendant la lecture, expliqué au retour dans Paramètres.
+let bgSince=0;
+function bgNote(){if(document.hidden&&cur&&playing())set('fond',JSON.stringify({d:bgSince,t:Date.now(),y:!!cur.id,n:parts(cur).title,s:syncBusy}))}
+function bgStop(q){if(!document.hidden)return;const x=json('fond',null);if(x)set('fond',JSON.stringify({...x,q}))} // arrêt voulu
+function bgWhy(closed){
+ const x=json('fond',null);if(!x)return;try{localStorage.removeItem('fond')}catch(e){}
+ if(x.q||!closed&&(playing()||loading())||closed&&x.t-x.d<2e4)return; // appli fermée juste après l'avoir quittée : c'est voulu
+ const min=Math.max(0,Math.round((x.t-x.d)/6e4)),d=new Date(x.t);
+ set('fond-dit','Dernier arrêt hors écran : '+frDay(d,{day:'numeric',month:'long'})+' à '+d.toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'})+', après '+(min?many(min,'minute'):'moins d’une minute')+', pendant « '+x.n+' » ('+(x.y?'YouTube':'MP3')+'). '+
+  (closed?'L’appli a été fermée, par toi ou par Android'+(x.s?', pendant une synchronisation':'')+'. Si ce n’est pas toi : Paramètres de la tablette ou du téléphone → Applis → Chrome → Batterie → Sans restriction.':x.y?'YouTube s’est coupé tout seul hors de l’écran.':'La musique a été mise en pause par Android ou par une autre appli.'));
+}
+const drawWhy=()=>{$('bgwhy').textContent=get('fond-dit')||'';$('bgwhy').hidden=!get('fond-dit')};
+document.addEventListener('visibilitychange',()=>{if(document.hidden){bgSince||=Date.now();bgNote()}else{bgSince=0;bgWhy();drawWhy()}});
+setInterval(bgNote,5000);
 // Prochain titre qui peut jouer en arrière-plan. La place dans la liste ne bouge pas : les titres passés reviennent au retour dans l'appli.
 function bgStep(){
  const u=upnext.findIndex(bgPlays),place_=atKey;let t;
@@ -1215,9 +1238,9 @@ function step(d){
 }
 function ended(){
  const t=cur,k=atKey;if(t?.file)set('pos:'+t.key,0);
- if(sleepEnd){setSleep(0);say('Bonne nuit : la musique s’est arrêtée à la fin du titre.');return ui()}
+ if(sleepEnd){bgStop('veille');setSleep(0);say('Bonne nuit : la musique s’est arrêtée à la fin du titre.');return ui()}
  if(t&&get('rep')==='2'){load(t,true);atKey=k;votes=false;return} // « Répéter ce titre » : ce n'est pas un tirage au sort, la note ne bouge pas
- if(step(1)||get('suite')==='non'||!t)return;
+ if(step(1))return;if(get('suite')==='non'||!t)return bgStop('fin');
  const l=all(),ok=l.filter(bgPlays),n=on('shuf')?pick(ok):ok[0];if(n&&l.length>1){setQueue(l,'Titres likés');load(n,true)} // album, artiste ou liste finis : la musique continue
 }
 // Précédent : après 3 secondes d'écoute, revient d'abord au début du titre, comme Spotify.
@@ -1235,7 +1258,7 @@ $('sleep').onclick=()=>{drawSleep();show('sleepsheet')};
 setInterval(()=>{
  if(!sleepAt)return;drawSleep();const left=sleepAt-Date.now();
  if(cur?.file)a.volume=left<8000?Math.max(0,left/8000):1; // un fichier baisse doucement avant de s'arrêter
- if(left>0)return;if(cur&&(playing()||loading())){leave=bgTry=asked=0;cur.id?player?.pauseVideo?.():a.pause();say('Bonne nuit : la musique est en pause.')}setSleep(0);
+ if(left>0)return;if(cur&&(playing()||loading())){bgStop('veille');leave=bgTry=asked=0;cur.id?player?.pauseVideo?.():a.pause();say('Bonne nuit : la musique est en pause.')}setSleep(0);
 },1000);
 
 // ---------- affichage ----------
@@ -2262,7 +2285,7 @@ async function syncFiles(){
   }
  };
  // trois à la fois ; un seul quand Google ou le réseau peine, jusqu'à cinq réussites. On attend toujours la fin des envois commencés
- const each=async(l,text,f)=>{const q=[...l];await Promise.all([0,1,2].map(async k=>{while(q.length&&!halt){if(k&&slow){await new Promise(r=>setTimeout(r,500));continue}const x=q.shift();await one(text,()=>f(x))}}));if(halt)throw halt};
+ const each=async(l,text,f)=>{const q=[...l];await Promise.all([0,1,2].map(async k=>{while(q.length&&!halt){if(k&&(slow||document.hidden)){await new Promise(r=>setTimeout(r,500));continue}const x=q.shift();await one(text,()=>f(x))}}));if(halt)throw halt};
  let sent=0;
  try{
  await each(up,'Envoi',async t=>{
@@ -2287,7 +2310,7 @@ async function tellNow(extra){
  if(!script_()||oldScript)return;sentAt=Date.now();
  try{
   const r=await ask('lecture',{appareil:device,nom:deviceName,...(cur&&lastPlay&&{etat:nowState()}),...extra});
-  if(r.arret&&cur&&playing()){cur.id?player.pauseVideo():a.pause();say('La lecture continue sur : '+r.arret)}
+  if(r.arret&&cur&&playing()){bgStop('autre');cur.id?player.pauseVideo():a.pause();say('La lecture continue sur : '+r.arret)}
   if(r.arret){cededAt=Date.now();set('cede','1')}
   offer=r.autres.filter(x=>x.etat&&x.age<43200&&Date.now()-(x.age+(x.etat.d||0))*1000>lastPlay).sort((x,y)=>y.etat.on-x.etat.on||x.age+(x.etat.d||0)-y.age-(y.etat.d||0))[0]||null;offerAt=Date.now();drawOffer();
  }catch(e){oldScript=old_(e)}
@@ -2623,8 +2646,8 @@ takeShare(location.href);window.launchQueue?.setConsumer?.(x=>{if(x.targetURL)ta
 const born=Date.now(),myVersion=new URL(document.currentScript.src).searchParams.get('v');let outdated=false,used=false,swAt=Date.now();
 addEventListener('pointerdown',()=>{used=true},{capture:true,once:true});
 function renew(){
- if(!outdated||cur&&playing()||retry||layers.length||scanning||syncBusy||putting||engraving||looking||pairing||$('q').value)return;
- if(document.hidden||!used&&Date.now()-born<15000){keep();location.reload()}
+ if(!outdated||cur&&(playing()||loading())||document.hidden&&Date.now()-lastPlay<6e5||retry||layers.length||scanning||syncBusy||putting||engraving||looking||pairing||$('q').value)return;
+ if(document.hidden||!used&&Date.now()-born<15000){keep();bgWhy();location.reload()}
 }
 if('serviceWorker'in navigator&&'caches'in window){
  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-swAt>6e5){swAt=Date.now();r.update().catch(()=>{})}})).catch(()=>{});
@@ -2635,14 +2658,17 @@ if('serviceWorker'in navigator&&'caches'in window){
 // La dernière ouverte prend le relais ; l'ancienne enregistre tout, répond, puis se met en pause. La nouvelle relit alors ce qui vient d'être enregistré.
 if('BroadcastChannel'in window){
  const c=new BroadcastChannel('lecteur-fenetre'),me=[Date.now(),Math.random()];
- c.onmessage=({data:{de,suite}})=>{
+ c.onmessage=({data:{de,suite,cache,reste}})=>{
   if(gone)return;
+  if(reste){if(reste.join()===me.join()){gone=true;location.replace('pause.html')}return}
+  if(cache&&(!document.hidden||playing()||loading()))return c.postMessage({reste:de}); // rouverte toute seule, hors de l'écran : elle ne coupe pas la musique
   if(suite){if(suite.join()===me.join()&&Date.now()-me[0]<4000){gone=true;location.replace(came.split('#')[0])}return}
   if(de[0]<me[0]||de[0]===me[0]&&de[1]<me[1])return;
   if(Date.now()-de[0]<4000){listen();dirty=true;saveplays();savePos();keep()} // réveillée longtemps après : ses données sont déjà enregistrées, et plus vieilles
   gone=true;c.postMessage({suite:de});location.replace('pause.html');
  };
- c.postMessage({de:me});
+ c.postMessage({de:me,cache:document.hidden});
 }
+bgWhy(true);drawWhy();
 draw();restore();auto();
 if(yt.length)getPlayer().catch(()=>{}); // prêt avant le premier toucher, pour démarrer tout de suite
