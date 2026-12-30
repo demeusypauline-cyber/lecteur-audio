@@ -685,7 +685,7 @@ function streak(){
 }
 const spent=s=>s<3600?many(Math.max(1,Math.round(s/60)),'minute'):Math.floor(s/3600).toLocaleString('fr')+' h '+two(Math.floor(s/60)%60);
 // ---------- évolution du classement (cumul depuis le début de la période choisie) ----------
-const INKS=['#ff5c93','#ffb8cf','#c4406f','#ffffff','#a86a83'],inkOf=new Map(); // palette vérifiée sur fond sombre ; un titre garde sa couleur
+const INKS=['#ff4f8b','#ffc4d7','#b03a64','#ffffff','#ee8fb0'],inkOf=new Map(); // que du rose (choix de Pauline) : la photo et le nom au bout de la courbe disent qui est qui ; un titre garde sa couleur
 let chartPick='';
 function history_(sum,keep){
  const days={},base={};for(const k in sum)base[k]=sum[k][1];
@@ -894,7 +894,7 @@ async function recapImage(r){
  const text=(s,at,y,max)=>{let v=s;while(v&&x.measureText(v+(v===s?'':'…')).width>max)v=v.slice(0,-1);x.fillText(v===s?s:v.trimEnd()+'…',at,y)},box=(l,t,w,h,k)=>{x.beginPath();x.roundRect(l,t,w,h,k)};
  const slow=new Promise(ok=>setTimeout(ok,netOk()?12000:2000,null)); // réseau lent : l'image se fait sans la photo qui manque
  const pics=await Promise.all(r.songs.map(({t})=>Promise.race([slow,(async()=>{try{const own=t.tag?.pic&&(!t.orig||t.engraved)?await square(t.tag.pic).catch(()=>null):null,p=own||(t.id||t.orig?.id?await coverOf(t.id||t.orig.id):t.tag?.pic&&await square(t.tag.pic));return p&&await createImageBitmap(p.blob)}catch(e){return null}})()])));
- let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#b8436d');g.addColorStop(.45,'#5a2740');g.addColorStop(1,'#121212');x.fillStyle=g;x.fillRect(0,0,W,H);
+ let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#742743');g.addColorStop(.45,'#481829');g.addColorStop(1,'#121212');x.fillStyle=g;x.fillRect(0,0,W,H);
  x.fillStyle='#ee8fb0';font(800,44);x.fillText('Mon récap musique',80,170);x.fillStyle='#fff';font(900,96);text(r.when,80,275,W-160);
  g=x.createLinearGradient(80,340,1000,640);g.addColorStop(0,'#ee8fb0');g.addColorStop(1,'#d0507f');x.fillStyle=g;box(80,340,920,300,36);x.fill();
  x.fillStyle='#000';font(600,42);x.fillText('J’ai écouté',130,420);font(900,128);text(r.time,130,545,820);font(600,38);text(many(r.n[0],'titre')+' • '+many(r.n[1],'artiste'),130,605,820);
@@ -1299,8 +1299,15 @@ function ui(){
  const ad=inAd(),t=cur?ad?posAt:time():0,n=cur?ad?realLength():length():0,v=n?t/n*1000:0;
  $('seek').disabled=ad;document.body.classList.toggle('ad',ad);
  $('dur').textContent=fmt(n);if(!sliding){$('cur').textContent=ad?'Pub':fmt(t);$('seek').value=v;$('seek').style.setProperty('--p',v/10+'%');$('seek').setAttribute('aria-valuetext',fmt(t)+' sur '+fmt(n))}$('bar').style.width=v/10+'%';
- syncMediaSession();
+ drawOdds();syncMediaSession();
  place();
+}
+// La chance que ce titre soit tiré au sort dans la liste en cours : sa note divisée par la somme des notes. Rien si l'aléatoire est coupé.
+let oddsSig='',oddsFor=null;
+function drawOdds(){
+ if(!open_()||!cur)return;const k=leadKey(cur.key),mine=noteOf(queue.find(t=>t.key===k)||cur),sig=on('shuf')?[k,queue.length,mine].join():'';if(sig===oddsSig&&oddsFor===queue)return;oddsSig=sig;oddsFor=queue;
+ const l=sig?queue.some(t=>leadKey(t.key)===k)?queue:all():[],sum=l.reduce((n,t)=>n+noteOf(t),0),p=sum&&l.length>1?mine/sum:0;
+ $('odds').textContent=p?'Proba '+(p*100).toLocaleString('fr',{maximumSignificantDigits:2})+' % • 1 sur '+Math.round(1/p).toLocaleString('fr'):'';
 }
 setInterval(()=>{if(cur?.id)ui()},500);
 let last=0;
