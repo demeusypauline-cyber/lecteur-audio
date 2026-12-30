@@ -1192,7 +1192,7 @@ async function load(t,go,at=0){
   try{const p=await getPlayer();if(cur!==t)return;go?p.loadVideoById(t.id,at):p.cueVideoById(t.id,at);rating()}catch(e){}
  }else{
   if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(t.file);a.src=url;a.playbackRate=+$('rate').value;
-  if(go)a.play().catch(e=>{if(e.name!=='NotAllowedError')return;if(document.hidden)setTimeout(()=>{if(cur===t&&a.paused)a.play().catch(()=>{})},1000);else say('Appuie sur Lecture.')});
+  if(go)a.play().catch(e=>{if(e.name!=='NotAllowedError')return;if(document.hidden)for(const n of [1,3,8])setTimeout(()=>{if(cur===t&&a.paused&&!a.currentTime)a.play().catch(()=>{})},n*1000);else say('Appuie sur Lecture.')});
   ui();mark();
  }
  if(layers.includes('fileq'))drawQueue();
@@ -1216,11 +1216,15 @@ const bgFound=v=>{leave=bgTry=0;if(get('yt-fond')!==v)set('yt-fond',v)};
 const offFile=t=>t.id&&!netOk()?(under.get(t.key)||[]).find(x=>x.file):undefined;
 const bgPlays=t=>!t.id||!filesOnly()||!!offFile(t);
 document.addEventListener('visibilitychange',()=>{if(bgTry&&!document.hidden&&!playing()&&Date.now()-bgTry>3000)set('yt-suite',Date.now());bgTry=0;leave=document.hidden&&cur?.id&&playing()?Date.now():0;leavePos=leave?time():0});
-function ytPaused(){if(document.hidden&&leave&&Date.now()-leave<12000)bgFound('non')} // coupé par YouTube juste après la sortie
+function ytPaused(){ // coupé par YouTube juste après la sortie : un MP3 prend la suite, la musique ne s'arrête pas
+ if(!document.hidden||!leave||Date.now()-leave>=12000)return;const now_=Date.now()-leave<4000,t=cur;bgFound('non');
+ if(now_)setTimeout(()=>{if(document.hidden&&cur===t&&!playing()&&!loading())bgStep()||goOn()},300);
+}
+function goOn(){const l=all(),ok=l.filter(x=>bgPlays(x)&&!x.no),n=get('shuf')==='1'?ok.length&&pick(ok):ok[0];if(n&&l.length>1){setQueue(l,'Titres likés');load(n,true);return true}} // la liste n'a rien qui puisse jouer, ou elle est finie : la musique continue avec les titres likés
 setInterval(()=>{
  if(!document.hidden||!cur?.id)return;
  if(leave&&Date.now()-leave>=12000){if(playing()&&(inAd()||time()-leavePos>3))bgFound('oui');else leave=0}
- if(bgTry&&Date.now()-bgTry>=7000){bgTry=0;if(playing())bgFound('oui');else{if(player?.getPlayerState?.()!==3)set('yt-suite',Date.now());if(upnext.concat(queue).some(t=>t!==cur&&bgPlays(t)))step(1)}} // titre YouTube qui ne démarre pas en arrière-plan : un fichier prend la suite
+ if(bgTry&&Date.now()-bgTry>=7000){bgTry=0;if(playing())bgFound('oui');else{if(player?.getPlayerState?.()!==3)set('yt-suite',Date.now());if(upnext.concat(queue).some(t=>t!==cur&&bgPlays(t)))step(1);else goOn()}} // titre YouTube qui ne démarre pas en arrière-plan : un fichier prend la suite
 },1000);
 // Pourquoi la musique s'est arrêtée hors de l'écran : noté pendant la lecture, expliqué au retour dans Paramètres.
 let bgSince=0;
@@ -1259,7 +1263,7 @@ function ended(){
  if(sleepEnd){bgStop('veille');setSleep(0);say('Bonne nuit : la musique s’est arrêtée à la fin du titre.');return ui()}
  if(t&&get('rep')==='2'){load(t,true);atKey=k;votes=false;return} // « Répéter ce titre » : ce n'est pas un tirage au sort, la note ne bouge pas
  if(step(1))return;if(get('suite')==='non'||!t)return bgStop('fin');
- const l=all(),ok=l.filter(bgPlays),n=get('shuf')==='1'?pick(ok):ok[0];if(n&&l.length>1){setQueue(l,'Titres likés');load(n,true)} // album, artiste ou liste finis : la musique continue
+ goOn();
 }
 // Précédent : après 3 secondes d'écoute, revient d'abord au début du titre, comme Spotify.
 const prev=()=>{if(cur&&time()>3&&length()&&!inAd()){seek(0);ui()}else step(-1)};

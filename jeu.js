@@ -98,7 +98,7 @@ function jOpen(mode,name=J_MODES[mode][0]){
  if(!layers.includes('jplay')){show('jplay');navigator.wakeLock?.request('screen').then(l=>{if(layers.includes('jplay'))jLock=l;else l.release()}).catch(()=>{})}
  try{navigator.mediaSession.metadata=new MediaMetadata({title:mode==='set'?'DJ set':'Blind test',artist:'À toi de deviner'})}catch(e){}
 }
-function jStop(){clearInterval(G?.tick);G=null;jHush();jLock?.release().catch(()=>{});jLock=null;$('jbox').replaceChildren();syncMediaSession(true);if(!$('jeu').hidden)drawJeu();if(!$('djset').hidden)djDraw()}
+function jStop(){clearInterval(G?.tick);G=null;jHush();setTimeout(()=>{if(!G)jCtx?.suspend().catch(()=>{})},700);jLock?.release().catch(()=>{});jLock=null;$('jbox').replaceChildren();syncMediaSession(true);if(!$('jeu').hidden)drawJeu();if(!$('djset').hidden)djDraw()}
 function jChoices(t,pool,n,qui,R,also=[]){ // n mauvaises réponses, sans doublon ; souvent une du même artiste, pour corser
  const name=x=>slug(qui?parts(x).artist||'':parts(x).title),seen=new Set([t,...also].map(name)),out=[],take=x=>{const k=name(x);if(out.length<n&&k&&!seen.has(k)){seen.add(k);out.push(x)}};
  const l=jMix(pool,R);if(!qui&&R()<.6){const a=slug(parts(t).artist||''),x=a&&l.find(x=>slug(parts(x).artist||'')===a&&!seen.has(name(x)));if(x)take(x)}

@@ -1,5 +1,5 @@
 // V change à chaque version, ici et dans index.html (?v=) : une page ne peut plus charger le programme d'une autre version.
-const V='155',C='lecteur-v'+V,F=['./','index.html','pause.html','app.js?v='+V,'jeu.js?v='+V,'dj.js?v='+V,'style.css?v='+V,'figtree.woff2','jsmediatags.min.js','manifest.json','manifest-tablette.json','icon-192.png','icon-512.png'];
+const V='156',C='lecteur-v'+V,F=['./','index.html','pause.html','app.js?v='+V,'jeu.js?v='+V,'dj.js?v='+V,'style.css?v='+V,'figtree.woff2','jsmediatags.min.js','manifest.json','manifest-tablette.json','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith('lecteur-')&&n!==C).map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
