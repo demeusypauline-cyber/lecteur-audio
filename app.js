@@ -592,7 +592,8 @@ let unrated=json('unrated',{});
 // « mult » : ce que cet appareil a changé à chaque note (produit de ses ×1,2 et ×0,8). C'est cela qu'on envoie aux autres.
 const mult=json('mult',null)||(()=>{const ref=Object.values(unrated)[0]||100,m={};for(const k in notes)m[k]=+(notes[k]/ref).toPrecision(12);return m})();
 const ownNote=t=>notes[t.key]??unrated[t.key]??100;
-const noteOf=t=>(under.get(t.key)||[]).reduce((n,x)=>n*ownNote(x)/zero(),ownNote(t)); // titres réunis : leurs votes se cumulent
+// Titres réunis : leurs votes se cumulent. Chaque note contient déjà le recentrage : on divise par la note de départ pour ne le compter qu'une fois. Un titre jamais noté ne change rien.
+const noteOf=t=>{const u=under.get(t.key),l=u?.length?[t,...u].filter(x=>x.key in notes):[];return l.length?l.slice(1).reduce((n,x)=>n*ownNote(x)/zero(),ownNote(l[0])):ownNote(t)};
 // La note médiane de la liste reste à 100 : tout est divisé par le même nombre, donc les chances ne changent pas,
 // et un nouveau titre, qui arrive à 100, commence toujours au milieu.
 function recenter(){
@@ -1440,7 +1441,8 @@ function moveTo(from,to){
 }
 // Avant une fusion, on note la part du titre YouTube : à la séparation, chacun retrouve la sienne.
 // Ce qui a été écouté depuis la fusion reste au fichier, puisque c'est lui qui jouait.
-const parts_=json('fusions',{}),zero=()=>Object.values(unrated)[0]||100;
+let zeroFor=null,zeroAt=100;
+const parts_=json('fusions',{}),zero=()=>{if(zeroFor!==unrated){zeroFor=unrated;const v=Object.values(unrated).sort((x,y)=>x-y);zeroAt=v[v.length>>1]||100}return zeroAt}; // la note de départ la plus courante : un titre arrivé hier peut avoir la sienne
 const votesOf=k=>Object.values(json('sync-mult',{})).reduce((n,x)=>n*(x[k]??1),mult[k]??1);
 function remember(y,t){
  const o=y.key,p={};
