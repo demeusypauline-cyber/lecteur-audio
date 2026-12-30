@@ -878,13 +878,13 @@ async function recapImage(r){
  const text=(s,at,y,max)=>{let v=s;while(v&&x.measureText(v+(v===s?'':'…')).width>max)v=v.slice(0,-1);x.fillText(v===s?s:v.trimEnd()+'…',at,y)},box=(l,t,w,h,k)=>{x.beginPath();x.roundRect(l,t,w,h,k)};
  const slow=new Promise(ok=>setTimeout(ok,netOk()?12000:2000,null)); // réseau lent : l'image se fait sans la photo qui manque
  const pics=await Promise.all(r.songs.map(({t})=>Promise.race([slow,(async()=>{try{const own=t.tag?.pic&&(!t.orig||t.engraved)?await square(t.tag.pic).catch(()=>null):null,p=own||(t.id||t.orig?.id?await coverOf(t.id||t.orig.id):t.tag?.pic&&await square(t.tag.pic));return p&&await createImageBitmap(p.blob)}catch(e){return null}})()])));
- let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#8a3a5b');g.addColorStop(.45,'#2a1520');g.addColorStop(1,'#121212');x.fillStyle=g;x.fillRect(0,0,W,H);
+ let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#8a3a4b');g.addColorStop(.45,'#2a1519');g.addColorStop(1,'#121212');x.fillStyle=g;x.fillRect(0,0,W,H);
  x.fillStyle='#ee8fb0';font(800,44);x.fillText('Mon récap musique',80,170);x.fillStyle='#fff';font(900,96);text(r.when,80,275,W-160);
- g=x.createLinearGradient(80,340,1000,640);g.addColorStop(0,'#ee8fb0');g.addColorStop(1,'#c4668a');x.fillStyle=g;box(80,340,920,300,36);x.fill();
+ g=x.createLinearGradient(80,340,1000,640);g.addColorStop(0,'#ee8fb0');g.addColorStop(1,'#c4667a');x.fillStyle=g;box(80,340,920,300,36);x.fill();
  x.fillStyle='#000';font(600,42);x.fillText('J’ai écouté',130,420);font(900,128);text(r.time,130,545,820);font(600,38);text(many(r.n[0],'titre')+' • '+many(r.n[1],'artiste'),130,605,820);
  x.fillStyle='#fff';font(800,50);x.fillText('Mes titres',80,740);
  r.songs.forEach(({t},i)=>{const y=780+i*136;x.fillStyle='#ee8fb0';font(800,46);x.fillText(i+1,80,y+76);
-  x.save();box(150,y,116,116,12);x.clip();if(pics[i])x.drawImage(pics[i],150,y,116,116);else{x.fillStyle='#3a2430';x.fillRect(150,y,116,116)}x.restore();
+  x.save();box(150,y,116,116,12);x.clip();if(pics[i])x.drawImage(pics[i],150,y,116,116);else{x.fillStyle='#3a2429';x.fillRect(150,y,116,116)}x.restore();
   const p=parts(t);x.fillStyle='#fff';font(700,42);text(p.title,300,y+54,700);x.fillStyle='#b3b3b3';font(400,34);text(p.artist,300,y+100,700)});
  const y=780+r.songs.length*136+80;x.fillStyle='#fff';font(800,50);x.fillText('Mes artistes',80,y);
  r.artists.forEach((n,i)=>{const at=y+66+i*58;x.fillStyle='#ee8fb0';font(800,40);x.fillText(i+1,80,at);x.fillStyle='#fff';font(600,40);text(n,150,at,850)});
