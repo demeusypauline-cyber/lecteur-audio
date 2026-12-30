@@ -785,7 +785,7 @@ function drawChart(){
 function moved_(hist,k,r){
  const old=hist.find(h=>h.week);if(!old)return null;
  const was=old.rank[k],e=document.createElement('span'),n=was?was-r:0;e.className='mv';
- if(!was){e.textContent='Entrée';return e}
+ if(!was)return null; // nouveau dans le classement : rien d'affiché (choix de Pauline)
  if(!n){e.textContent='=';e.setAttribute('aria-label','même place');return e}
  e.classList.toggle('up',n>0);e.innerHTML='<svg aria-hidden="true"><use href="#i-'+(n>0?'up':'fall')+'"/></svg>';e.append(Math.abs(n));e.setAttribute('aria-label',(n>0?'monte de ':'descend de ')+Math.abs(n));return e;
 }
