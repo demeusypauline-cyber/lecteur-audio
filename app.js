@@ -264,12 +264,42 @@ async function measure(){
  }
  measuring=false;if(done)draw();pairUp();
 }
+// Photo d'un artiste : celle de sa chaîne YouTube, relue une fois par jour ; si elle change là-bas, elle change ici. Sans chaîne à son nom, ou hors connexion, la pochette d'un de ses titres.
+const portraits=json('portraits',{});
+function portrait(el,key,big){
+ const u=portraits[key];if(!u)return el;const was=[...el.childNodes],i=new Image();
+ i.alt='';i.loading='lazy';i.referrerPolicy='no-referrer';i.onerror=()=>el.replaceChildren(...was);i.src=u.replace(/=s\d+/,'=s'+(big?480:176));el.replaceChildren(i);return el;
+}
+// Pour chaque artiste, un titre publié par sa propre chaîne : d'abord un morceau officiel (avec album), dont la chaîne porte la photo de YouTube Music.
+function portraitIds(){
+ const m=new Map(),own=(n,key)=>{const k=slug(sameAs(n));return k===key||k.replace(/(officiel|official|music|musique|channel|tv)$/,'')===key};
+ for(const g of groups('artist')){
+  let best=null;for(const t of g.list){for(const y of [t,t.orig,...(under.get(t.key)||[]).flatMap(x=>[x,x.orig])])if(y?.id&&!y.no&&y.artist&&own(y.artist,g.key)){if(y.album){best=y;break}best||=y}if(best?.album)break}
+  if(best)m.set(g.key,best.id);
+ }
+ return m;
+}
+let portraitBusy=false,portraitTry=0;
+async function freshPortraits(){
+ if(portraitBusy||!script_()||!netOk()||document.hidden||Date.now()-portraitTry<36e5)return;
+ const m=portraitIds();if(!m.size||Date.now()-(+get('portraits-le')||0)<864e5&&(+get('portraits-n')||0)>=m.size)return;
+ portraitBusy=true;portraitTry=Date.now();
+ try{
+  const r=(await ask('artistes',{ids:[...new Set(m.values())]})).photos;let n=0;
+  for(const [k,id] of m){const u=r[id];if(typeof u==='string'&&/^https:\/\/[\w.-]+\.(ggpht|googleusercontent)\.com\//.test(u)&&portraits[k]!==u){portraits[k]=u;n++}}
+  for(const k in portraits)if(!m.has(k)){delete portraits[k];n++}
+  set('portraits-le',Date.now());set('portraits-n',m.size);
+  if(n){set('portraits',JSON.stringify(portraits));drawPages();if(layers.includes('lib')&&libKind==='artist'){drawLib();mark()}if(layers.includes('recap'))drawRecap()}
+ }catch(e){} // ancien script, réseau ou limite de Google : les pochettes restent, nouvel essai plus tard
+ finally{portraitBusy=false}
+}
+setTimeout(freshPortraits,15000);setInterval(freshPortraits,6e5);
 // Recherche : les artistes, albums et playlists du même nom, au-dessus des titres.
 // Photo d'un artiste, d'un album ou d'une playlist : quatre photos en mosaïque dès qu'une playlist a quatre titres.
 function cover(g,el){
  const l=g.kind==='plist'?[...new Map(g.list.filter(t=>t.thumb||t.orig||t.tag?.pic).map(t=>[albumKey(t)||t.key,t])).values()].slice(0,4):[],e=art(l.length===4?{key:'',name:''}:face(g)||{key:'',name:''},el);
  if(l.length===4){e.classList.add('four');for(const t of l)e.append(...art(t).childNodes)}
- if(g.kind==='artist')e.classList.add('round');return e;
+ if(g.kind==='artist'){e.classList.add('round');portrait(e,g.key,!!el)}return e;
 }
 function drawGroups(q){
  const box=$('qgroups'),is=matcher(q),l=q.length<2?[]:[['artist',4],['plist',3],['album',6]].flatMap(([k,n])=>groups(k).filter(g=>is(g.name)).sort((x,y)=>y.list.length-x.list.length).slice(0,n));
@@ -958,7 +988,7 @@ function drawRecap_(){
  const artists=top(t=>artistsOf(t).map(n=>[slug(n),n])),albums=top(t=>[[albumKey(t),albumOf(t)]]),total=hours.reduce((x,y)=>x+y,0);
  const item=(t,name,under,go,round)=>{
   const li=document.createElement('li'),b=document.createElement('button'),a=art(t),x=label_(t);
-  if(round)a.classList.add('round');x.children[0].textContent=name;x.children[1].textContent=under;
+  if(round){a.classList.add('round');portrait(a,round)}x.children[0].textContent=name;x.children[1].textContent=under;
   b.className='t';b.append(a,x);b.disabled=!go;b.onclick=go;li.append(b);return li};
  const before=!songs.length&&plist_.length>1; // début de mois ou d'année : le moment et le graphique restent affichés
  $('rnone').hidden=songs.length>0;$('rfull').hidden=!songs.length&&!before;$('rfull').classList.toggle('none_',!songs.length);
@@ -975,7 +1005,7 @@ function drawRecap_(){
   recapNow={when:now?periodName(now):'Depuis le début',time:spent(total),songs:songs.slice(0,5),artists:artists.slice(0,5).map(g=>g.name),n:[songs.length,artists.length]};
   const hist=past?[]:history_(sum,inSpan);
   $('rsongs').replaceChildren(...songs.slice(0,10).map((s,i)=>{const li=item(s.t,parts(s.t).title,[parts(s.t).artist,spent(s.sec)].filter(Boolean).join(' • '),s.t.gone?null:()=>{setQueue(best,name);load(s.t,true)});li.dataset.key=s.t.key;if(!s.t.gone)li.track=s.t;const m=moved_(hist,s.t.key,i+1);if(m)li.append(m);return li}));
-  $('rartists').replaceChildren(...artists.slice(0,10).map(g=>item(g.t,g.name,spent(g.sec),()=>openPage('artist',g.k),true)));
+  $('rartists').replaceChildren(...artists.slice(0,10).map(g=>item(g.t,g.name,spent(g.sec),()=>openPage('artist',g.k),g.k)));
   drawGenres(songs);
   $('ralb').hidden=!albums.length;
   $('ralbums').replaceChildren(...albums.slice(0,10).map(g=>item(g.t,albumOf(g.t),parts(g.t).artist+' • '+spent(g.sec),()=>openPage('album',g.k))));
@@ -1698,7 +1728,7 @@ function drawArt(){
   const li=document.createElement('li'),d=document.createElement('div'),b=document.createElement('button');d.className='t';d.append(line(null,x.name,'Fusionné'));b.className='pill';b.textContent='Séparer';b.setAttribute('aria-label','Séparer '+x.name);
   b.onclick=()=>{merged[slug(x.name)]={to:'',name:x.name,at:Date.now()};keepMerged();drawArt();say('« '+x.name+' » est de nouveau à part.')};li.append(d,b);return li}));
  $('alist').replaceChildren(...on_.concat(rows.filter(g=>!artSet.has(g.key)).slice(0,50)).map(g=>{
-  const li=document.createElement('li'),b=document.createElement('label'),i=document.createElement('input'),a_=art(face(g));a_.classList.add('round');b.className='t set';i.type='checkbox';i.checked=artSet.has(g.key);
+  const li=document.createElement('li'),b=document.createElement('label'),i=document.createElement('input'),a_=portrait(art(face(g)),g.key);a_.classList.add('round');b.className='t set';i.type='checkbox';i.checked=artSet.has(g.key);
   i.onchange=()=>{i.checked?artSet.add(g.key):artSet.delete(g.key);artCount()};b.append(a_,line(g,g.name,many(g.list.length,'titre')),i);li.append(b);return li}));
  $('anone').hidden=rows.length+on_.length>0;artCount();
 }
@@ -1838,7 +1868,7 @@ const seconds=d=>{const m=/P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec
 const script_=()=>get('gs-url')&&get('gs-code');
 const linked=()=>!!(script_()||token);
 // Ce que chaque réponse doit contenir : sinon l'adresse mène à un autre script, ou son code est incomplet.
-const ANSWER={likes:'titres',durees:'durees',chercher:'titres',synchro:'autres',lecture:'autres',fichiers:'fichiers',ouvrir:'adresse',lire:'morceau'};
+const ANSWER={artistes:'photos',likes:'titres',durees:'durees',chercher:'titres',synchro:'autres',lecture:'autres',fichiers:'fichiers',ouvrir:'adresse',lire:'morceau'};
 async function ask(action,data){
  // Sans en-tête particulier : Apps Script n'accepte que les requêtes simples.
  // Google renvoie parfois une page d'erreur passagère : on réessaie deux fois (sauf l'envoi d'un morceau, qui ne doit pas partir deux fois).

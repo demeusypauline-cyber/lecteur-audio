@@ -35,6 +35,7 @@ function doPost(e) {
     else if (q.action === 'note') r = { note: YouTube.Videos.getRating(verifier(q.id)).items[0].rating };
     else if (q.action === 'noter') r = noter(q.id, q.note);
     else if (q.action === 'pochette') r = pochette(q.id);
+    else if (q.action === 'artistes') r = artistes(q.ids);
     else if (q.action === 'synchro') r = synchro(q);
     else if (q.action === 'lecture') r = lecture(q);
     else if (q.action === 'fichiers') r = fichiers();
@@ -69,6 +70,24 @@ function pochette(id) {
     if (r.getResponseCode() === 200) return { image: Utilities.base64Encode(r.getContent()) };
   }
   throw new Error('photo introuvable');
+}
+
+// Photo actuelle de la chaîne qui a publié chaque titre : { titre : adresse de la photo }.
+function artistes(ids) {
+  var chaines = {}, photos = {}, r = {};
+  ids = ids.slice(0, 5000).map(verifier);
+  for (var k = 0; k < ids.length; k += 50) {
+    YouTube.Videos.list('snippet', { id: ids.slice(k, k + 50).join() }).items.forEach(function (v) { chaines[v.id] = v.snippet.channelId; });
+  }
+  var c = Object.keys(chaines).map(function (id) { return chaines[id]; }).filter(function (x, i, l) { return l.indexOf(x) === i; });
+  for (k = 0; k < c.length; k += 50) {
+    (YouTube.Channels.list('snippet', { id: c.slice(k, k + 50).join(), maxResults: 50 }).items || []).forEach(function (x) {
+      var t = x.snippet.thumbnails || {}, p = t.medium || t['default'];
+      if (p) photos[x.id] = p.url;
+    });
+  }
+  for (var id in chaines) if (photos[chaines[id]]) r[id] = photos[chaines[id]];
+  return { photos: r };
 }
 
 // Le nom de l'album est écrit dans la description des morceaux officiels.
