@@ -419,7 +419,7 @@ body.over #toast{bottom:calc(16px + var(--safe))}
 
 .pyt{margin-right:auto;min-height:40px;padding:0 16px;font-size:14px;gap:8px;background:var(--puce);color:#fff}.pyt svg{width:20px;height:20px;flex:none}
 
-.phead{display:flex;align-items:center}.pmerge{margin-left:auto;min-height:40px;padding:0 16px;font-size:14px;gap:8px;background:var(--puce);color:#fff}.pmerge svg{width:20px;height:20px;flex:none}#amine .pill{flex:none;min-height:36px;padding:0 14px;font-size:13px}
+.phead{display:flex;align-items:center}.pmerge{margin-left:auto;min-height:40px;padding:0 16px;font-size:14px;gap:8px;background:var(--puce);color:#fff}.pmerge svg{width:20px;height:20px;flex:none}#artsheet [hidden]{display:none}#aname{background:var(--puce);color:#fff;margin:4px 0 0}#aname,#amine .pill{flex:none;min-height:36px;padding:0 14px;font-size:13px}
 
 
 body.ad #seek,body.ad #bar{opacity:.4}

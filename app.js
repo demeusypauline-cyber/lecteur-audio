@@ -159,7 +159,29 @@ const mixedUp=(artist,title,names)=>{
 const partsMemo=new WeakMap();
 function parts(t){
  const k=whoIs(),c=partsMemo.get(t);if(c&&c.k===k&&c.tag===t.tag&&c.name===t.name&&c.edit===t.edit&&c.orig===t.orig&&c.artist===t.artist)return c.p;
- const p={...parts_of(t)};partsMemo.set(t,{k,p,tag:t.tag,name:t.name,edit:t.edit,orig:t.orig,artist:t.artist});return p;
+ const p=tidyParts(t,{...parts_of(t)});partsMemo.set(t,{k,p,tag:t.tag,name:t.name,edit:t.edit,orig:t.orig,artist:t.artist});return p;
+}
+// « BillieEilishVEVO » s'affiche « Billie Eilish », un artiste fusionné prend le nom gardé, et « Billie Eilish - bury a friend » ne répète plus l'artiste. Ce que Pauline a écrit à la main ne change pas.
+const noVevo=n=>n.replace(/\s*VEVO$/i,'')||n;
+function tidyParts(t,p){
+ if(t.edit||t.id&&renamed[t.id]||!p.artist)return p;
+ const a=noVevo(p.artist);if(a!==p.artist)p.artist=spaced(a);
+ if(merged[slug(p.artist)]?.to&&!/[\s([](feat|ft|featuring)\b/i.test(p.artist))p.artist=spaced(sameAs(p.artist));
+ p.title=noArtist(p.title,p.artist);return p;
+}
+// Pauline ne veut pas voir l'artiste dans le titre : il est déjà en dessous. Seulement si c'est bien le même nom, et s'il reste un vrai titre. Un invité écrit devant passe derrière : « (feat. Khalid) ».
+const ONLY=/^\W*(live|en live|remix|acoustic|acoustique|audio|lyrics?|paroles|clip|video|vidéo|vevo|official|officiel|music|hd|hq|4k|\s|[^\p{L}\p{N}])+$/iu;
+function noArtist(title,artist){
+ const cut=x=>x.split(/\s*[,;&+\/]\s*|\s+(?:x|et|and|feat\.?|ft\.?|featuring)\s+/i).filter(Boolean),id=n=>slug(sameAs(noVevo(n))),me=id(artist),mine=new Set([me,...cut(artist).map(id)]),is=n=>id(n)===me;
+ const s=title.replace(/^\d{1,3}\s*[-._)]+\s*(?=\S.*\s[-–—]\s)/,''),good=x=>x&&/[\p{L}\p{N}]/u.test(x)&&!ONLY.test(x);
+ let m=/^(.+?)(?:\s+[-–—|｜]\s*|\s*[-–—|｜:]\s+)(.+)$/.exec(s);
+ if(m&&good(m[2])){
+  if(is(m[1]))return m[2];
+  const l=cut(m[1].replace(/[()]/g,' ').trim());if(l.length>1&&l.some(n=>mine.has(id(n)))){const more=l.filter(n=>!mine.has(id(n)));return m[2]+(more.length&&!/\b(feat|ft|featuring)\b/i.test(m[2])?' (feat. '+more.join(', ')+')':'')}
+ }
+ m=/^(.+)\s+[-–—|｜]\s+(.+?)(\s*[([].*)?$/.exec(s);if(m&&good(m[1])&&is(m[2]))return m[1]+(m[3]||'');
+ m=/^(.+?)\s*['‘"“«]\s*(.+?)\s*['’"”»](?=\s|$)(.*)$/.exec(s);if(m&&good(m[2])&&is(m[1]))return m[2]+m[3];
+ return title;
 }
 const parts_of=t=>{const p=rawParts(t);return p.artist.includes(' ')&&!t.id&&!t.edit&&mixedUp(p.artist,t.tag?t.tag.title:p.title,whoIs().names)||p};
 // Nom de fichier « Auteur - Titre » ou « Titre - Auteur » : le bon côté est celui d'un artiste connu ailleurs dans la liste, ou qui revient dans
@@ -407,7 +429,7 @@ function artistsOf(t){
 }
 // Artistes réunis à la main : {nom écrit: {to: nom gardé, name, at}}. « to » vide : séparé de nouveau.
 let merged=json('artistes',{});
-function sameAs(n){for(let k=0,x;k<9&&(x=merged[slug(n)])?.to&&slug(x.to)!==slug(n);k++)n=x.to;return n}
+function sameAs(n){for(let k=0,x;k<9&&(x=merged[slug(n)])?.to&&slug(x.to)!==slug(n);k++)n=x.to;return noVevo(n)}
 function keepMerged(){set('artistes',JSON.stringify(merged));know=null;draw();syncSoon()}
 const mainArtist=t=>artistsOf(t)[0]||'';
 const artistKeys=t=>artistsOf(t).map(slug),artistKey=t=>slug(mainArtist(t)),albumKey=t=>albumOf(t)&&slug_(albumOf(t))+'|'+artistKey(t);
@@ -1720,8 +1742,24 @@ function drawJoin(){
 const joinCount=()=>{const n=joinSet.size;$('jok').disabled=!n;$('jok').textContent=n?'Fusionner '+many(n+1,'titre'):'Choisis un ou plusieurs titres'};
 $('jq').oninput=drawJoin;
 // Fusion d'artistes : les noms ressemblants d'abord, ou la recherche. Toujours séparable.
-let artTo='',artSet=new Set();
-function openArt(name){artTo=name;artSet=new Set();$('aq').value='';$('atitle').textContent='Fusionner « '+name+' » avec…';drawArt();show('artsheet');$('alist').scrollTop=0}
+let artTo='',artSet=new Set(),artName=false;
+// Deuxième étape, demandée par Pauline : quel nom garder pour les artistes réunis.
+function nameArt(){
+ const l=groups('artist').filter(g=>artSet.has(g.key)),me=slug(artTo),by=new Map(groups('artist').map(g=>[g.key,g])),names=new Map();
+ for(const n of [artTo,...l.map(g=>g.name),...Object.values(merged).filter(x=>x.to&&[me,...l.map(g=>g.key)].includes(slug(sameAs(x.name)))).map(x=>x.name)]){const y=spaced(noVevo(n));if(!names.has(slug(y)))names.set(slug(y),y)}
+ artName=true;$('atitle').textContent='Quel nom garder ?';for(const x of [$('amine'),$('aq').closest('.find'),$('anone'),$('aok'),$('aname')])x.hidden=true;
+ $('alist').replaceChildren(...[...names].map(([key,name])=>{
+  const g=by.get(key),li=document.createElement('li'),b=document.createElement('button'),a=portrait(art(g?face(g):{key:'',name:''}),key),x=label_({key:'',name});a.classList.add('round');x.children[0].textContent=name;x.children[1].textContent=g?many(g.list.length,'titre'):'Fusionné';
+  b.className='t';b.append(a,x);b.onclick=()=>keepName(name,l);li.append(b);return li}));
+ $('alist').scrollTop=0;$('alist').querySelector('button').focus({preventScroll:true});
+}
+async function keepName(name,l){
+ if(!artName)return;artName=false;const at=Date.now(),k=slug(name);
+ for(const g of [{key:slug(artTo),name:artTo},...l])if(g.key!==k)merged[g.key]={to:name,name:g.name,at};
+ if(merged[k]?.to)merged[k]={to:'',name,at};
+ pageKey.artist=k;await back();keepMerged();say(l.length?many(l.length+1,'artiste')+' réunis sous « '+name+' ».':'Nom gardé : « '+name+' ».');
+}
+function openArt(name){artTo=name;artName=false;artSet=new Set();for(const x of [$('amine'),$('aq').closest('.find'),$('aok')])x.hidden=false;$('aq').value='';$('atitle').textContent='Fusionner « '+name+' » avec…';drawArt();show('artsheet');$('alist').scrollTop=0}
 function drawArt(){
  const q=plain($('aq').value.trim()),me=slug(artTo),l=groups('artist').filter(g=>g.key!==me),words=new Set(plain(artTo).split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>2));
  const near=g=>(g.key.includes(me)||me.includes(g.key)?50:0)+plain(g.name).split(/[^\p{L}\p{N}]+/u).filter(w=>words.has(w)).length*20;
@@ -1733,14 +1771,11 @@ function drawArt(){
  $('alist').replaceChildren(...on_.concat(rows.filter(g=>!artSet.has(g.key)).slice(0,50)).map(g=>{
   const li=document.createElement('li'),b=document.createElement('label'),i=document.createElement('input'),a_=portrait(art(face(g)),g.key);a_.classList.add('round');b.className='t set';i.type='checkbox';i.checked=artSet.has(g.key);
   i.onchange=()=>{i.checked?artSet.add(g.key):artSet.delete(g.key);artCount()};b.append(a_,line(g,g.name,many(g.list.length,'titre')),i);li.append(b);return li}));
- $('anone').hidden=rows.length+on_.length>0;artCount();
+ $('aname').hidden=!$('amine').children.length;$('anone').hidden=rows.length+on_.length>0;artCount();
 }
 const artCount=()=>{const n=artSet.size;$('aok').disabled=!n;$('aok').textContent=n?'Fusionner '+many(n+1,'artiste'):'Choisis un ou plusieurs artistes'};
 $('aq').oninput=drawArt;
-$('aok').onclick=async()=>{
- const l=groups('artist').filter(g=>artSet.has(g.key)),at=Date.now();$('aok').disabled=true;if(merged[slug(artTo)]?.to)merged[slug(artTo)]={to:'',name:artTo,at};
- for(const g of l)merged[g.key]={to:artTo,name:g.name,at};pageKey.artist=slug(artTo);await back();keepMerged();say(many(l.length+1,'artiste')+' réunis sous « '+artTo+' ».');
-};
+$('aok').onclick=nameArt;$('aname').onclick=()=>{artSet=new Set();nameArt()};
 $('jok').onclick=async()=>{const l=[joinTo,...joinSet];$('jok').disabled=true;const m=await joinAll(l);await back();say(l.length+' titres réunis sur la ligne « '+parts(m).title+' ».')};
 $('fadd').onclick=async()=>{const t=groupOf(fused)[0];await back();openJoin(t)};
 
