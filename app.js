@@ -7,9 +7,9 @@ const fmt=s=>{s=Math.floor(s||0);const h=Math.floor(s/3600),m=Math.floor(s/60)%6
 // Message en bas de l'écran ; il s'efface seul, sauf pendant une opération en cours (« … »).
 let toastEnd;
 // undo : bouton « Annuler » dans le message.
-const say=(t,undo)=>{
+const say=(t,undo,label='Annuler')=>{
  const e=$('toast');clearTimeout(toastEnd);e.textContent=t;e.hidden=!t;e.classList.toggle('act',!!undo);
- if(undo){const b=document.createElement('button');b.textContent='Annuler';b.onclick=()=>{say('');undo()};e.append(b)}
+ if(undo){const b=document.createElement('button');b.textContent=label;b.onclick=()=>{say('');undo()};e.append(b)}
  if(t&&!t.endsWith('…'))toastEnd=setTimeout(()=>{e.hidden=true},undo?8000:5000);
 };
 const icon=(e,n)=>e.querySelector('use').setAttribute('href','#i-'+n);
@@ -450,7 +450,7 @@ function artistsAll(t){
 // Artistes réunis à la main : {nom écrit: {to: nom gardé, name, at}}. « to » vide : séparé de nouveau.
 let merged=json('artistes',{});
 function sameAs(n){for(let k=0,x;k<9&&(x=merged[slug(n)])?.to&&slug(x.to)!==slug(n);k++)n=x.to;return noVevo(n)}
-function keepMerged(){set('artistes',JSON.stringify(merged));know=null;draw();syncSoon()}
+function keepMerged(){set('artistes',JSON.stringify(merged));know=null;draw();syncSoon();askAgain()}
 const mainArtist=t=>artistsAll(t)[0]||'';
 const artistKeys=t=>artistsOf(t).map(slug),artistKey=t=>slug(mainArtist(t)),albumKey=t=>albumOf(t)&&slug_(albumOf(t))+'|'+artistKey(t);
 function groups(kind){
@@ -652,7 +652,7 @@ const givenArtist=(t,name)=>{const m=/[\s([]+(?:feat|ft|featuring)\b\.?\s*(.+?)[
 function openGive(name){giveTo=name;giveSet=new Set();$('fq').value='';drawFill();show('fillsheet');$('fpick').scrollTop=0}
 const giveCount=()=>{const n=giveSet.size;$('fok').disabled=!n;$('fok').textContent=n?'Ajouter '+many(n,'titre'):'Choisis un ou plusieurs titres'};
 function drawGive(){
- const me=slug(giveTo),q=$('fq').value.trim(),is=matcher(q),l=newest(shown()).filter(t=>slug(mainArtist(t))!==me||isPulled(t,me)),word=plain(giveTo),near=t=>plain(t.name+' '+parts(t).artist).includes(word);
+ const me=slug(giveTo),q=$('fq').value.trim(),is=matcher(q),here=new Set(oneGroup('artist',me)?.list),l=newest(shown()).filter(t=>!here.has(t)),word=plain(giveTo),near=t=>plain(t.name+' '+parts(t).artist).includes(word);
  const rows=q?l.filter(t=>is(hay(t))):[...l.filter(near),...l.filter(t=>!near(t))]; // d'abord ceux qui parlent de lui
  $('fpick').replaceChildren(...[...giveSet,...rows.filter(t=>!giveSet.has(t)).slice(0,60)].map(t=>{const li=document.createElement('li'),b=document.createElement('label'),i=document.createElement('input');b.className='t set';i.type='checkbox';i.checked=giveSet.has(t);i.onchange=()=>{i.checked?giveSet.add(t):giveSet.delete(t);giveCount()};b.append(art(t),label_(t),i);li.append(b);return li}));
  $('fnone').hidden=rows.length+giveSet.size>0;giveCount();
@@ -660,8 +660,9 @@ function drawGive(){
 async function rename(t,e){return t.file?saveEdit(t,e):renameYt(t,e)}
 async function give(){
  const name=giveTo,me=slug(name),l=[...giveSet],done=[];let bad=0;$('fok').disabled=true;await back();if(l.length>3)say('Ajout de '+many(l.length,'titre')+'…');
- for(const t of l){const old={title:parts(t).title,artist:parts(t).artist,album:albumOf(t)};try{await rename(t,{...old,artist:givenArtist(t,name)});if(isPulled(t,me))pull(t,[me],false);done.push([t,old])}catch(e){bad++}}
- drawPages();say((done.length?many(done.length,'titre')+' ajouté'+(done.length>1?'s':'')+' à '+name+'.':'')+(bad?' '+many(bad,'fichier')+' pas modifié'+(bad>1?'s':'')+' : réessaie.':''),done.length?async()=>{for(const [t,old] of done)try{await rename(t,old)}catch(e){}drawPages()}:undefined);
+ for(const t of l){if(isPulled(t,me)&&artistsAll(t).some(n=>slug(n)===me)){pull(t,[me],false);done.push([t]);continue} // retiré avant : il revient comme il était, un invité reste invité
+  const old={title:parts(t).title,artist:parts(t).artist,album:albumOf(t)};try{await rename(t,{...old,artist:givenArtist(t,name)});if(isPulled(t,me))pull(t,[me],false);done.push([t,old])}catch(e){bad++}}
+ drawPages();say((done.length?many(done.length,'titre')+' ajouté'+(done.length>1?'s':'')+' à '+name+'.':'')+(bad?' '+many(bad,'fichier')+' pas modifié'+(bad>1?'s':'')+' : réessaie.':''),done.length?async()=>{for(const [t,old] of done)try{old?await rename(t,old):pull(t,[me])}catch(e){}drawPages()}:undefined);
 }
 function drawFill(){
  $('fillsheet').querySelector('h2').textContent=giveTo?'Ajouter des titres à '+giveTo:'Ajouter des titres';if(giveTo)return drawGive();$('fok').disabled=false;$('fok').textContent='Terminé';
@@ -1262,7 +1263,7 @@ function showNames(){ // le nom a changé : partout à l'écran, et sur l'écran
 }
 function renameYt(t,e){
  renamed[t.id]={...e,at:Date.now()};set('renoms',JSON.stringify(renamed));if(playNames[t.key]){playNames[t.key]=[e.title,e.artist,e.album,t.id];dirty=true;saveplays()}
- know=null;showNames();draw();if(layers.includes('lib')){drawLib();mark()}if(layers.includes('fileq'))drawQueue();if(layers.includes('fusesheet'))drawFused();syncSoon();
+ know=null;showNames();draw();if(layers.includes('lib')){drawLib();mark()}if(layers.includes('fileq'))drawQueue();if(layers.includes('fusesheet'))drawFused();syncSoon();askAgain();
 }
 function renameJoin(x){let n=0;for(const [id,r] of Object.entries(x||{}))if(r?.title&&later_(r,renamed[id])){renamed[id]=r;n++}if(n){set('renoms',JSON.stringify(renamed));know=null;showNames();draw()}}
 async function saveEdit(t,e){
@@ -1275,7 +1276,7 @@ async function saveEdit(t,e){
    t.file=file;t.rev=Date.now();
   }
   t.edit={...e,at:Date.now()};t.tag={...t.tag,...e};if(t.was)t.was={...t.was,...e};t.dirty=true;await saveFile(t);
-  know=null;showNames();draw();if(layers.includes('fusesheet'))drawFused();syncSoon();return !!write;
+  know=null;showNames();draw();if(layers.includes('fusesheet'))drawFused();syncSoon();askAgain();return !!write;
  }catch(x){Object.assign(t,before);throw x}
 }
 async function engrave(t){
@@ -1726,7 +1727,7 @@ async function apart(t){ // t quitte son groupe, les autres restent ensemble
  keepLinks();syncSoon();
 }
 async function apartOrig(t){ // le titre YouTube d'un fichier s'en va, le fichier garde le reste du groupe
- const y=t.orig,g=groupOf(t),twins=twinsOf(t);await unswap(t);for(const x of twins)await unswap(x);if(g.length>1){tie(g,g[0]);links[y.key]={to:'',at:Date.now()}}
+ const y=t.orig,g=groupOf(t),twins=twinsOf(t);await unswap(t);refuse(t,y);for(const x of twins)await unswap(x);if(g.length>1){tie(g,g[0]);links[y.key]={to:'',at:Date.now()}}
  keepLinks();syncSoon();
 }
 // ---------- infos des fichiers retrouvées sur YouTube, même hors des J'aime ----------
@@ -1876,23 +1877,52 @@ function reads_(t){
  const p={...parts(t)},bare_=x=>t.file?x.replace(/^\d{1,3}\s*[-._)]+\s*/,''):x,name=bare_(p.title);p.artist=bare_(p.artist);const l=[[name,p.artist]],m=name.match(/^(.+?)\s+[-–—|]\s+(.+)$/);
  if(t.file&&p.artist&&!t.tag?.title)l.push([p.artist,name]); // nom de fichier « Titre - Auteur »
  if(m)l.push([m[2],m[1]+', '+p.artist],[m[1],m[2]+', '+p.artist]);
- return l.map(([a,b])=>({k:core(a),who:people(b)})).filter(x=>x.k);
+ return l.map(([a,b])=>({k:core(a),who:peopleOf(b)})).filter(x=>x.k);
 }
+const peopleOf=x=>people(x).flatMap(n=>merged[slug(n)]?.to?[n,...people(sameAs(n))]:[n]); // un artiste fusionné compte aussi sous le nom gardé
 const samePeople=(a,b)=>a.some(x=>b.some(y=>x===y||x.length>3&&y.length>3&&(' '+x+' ').includes(' '+y+' ')||x.length>3&&y.length>3&&(' '+y+' ').includes(' '+x+' ')||x.replace(/ /g,'')===y.replace(/ /g,'')));
+// Après un changement fait par Pauline (titre renommé, donné à un autre artiste, artistes fusionnés), les fusions possibles sont reproposées, même celles refusées avant. Un « Non » plus récent que le changement est respecté.
+// refus : { « titre\ntitre » : date du Non }. Partagé entre ses appareils.
+const refus=json('refus',{}),pairKey=(x,y)=>[keyOf(x),keyOf(y)].sort().join('\n'),SOLO_FROM=Date.UTC(2026,11,31,10,46);
+const refuse=(x,y)=>{refus[pairKey(x,y)]=Date.now();set('refus',JSON.stringify(refus))};
+function refusJoin(x){let n=0;for(const [k,at] of Object.entries(x||{}))if(Number.isFinite(at)&&at>(refus[k]||0)){refus[k]=at;n++}if(n){set('refus',JSON.stringify(refus));drawDoubts()}}
+function changes(){ // titre → date du dernier changement
+ const by=new Map();for(const x of Object.values(merged))if(x.to){const k=slug(sameAs(x.name));by.set(k,Math.max(by.get(k)||0,x.at||0))}
+ return t=>Math.max(0,...groupOf_(t).flatMap(x=>[renamed[x.id]?.at||0,renamed[x.orig?.id]?.at||0,x.edit?.at||0,...(by.size?artistsAll(x).map(n=>by.get(slug(n))||0):[])]));
+}
+const saidNo=(x,y)=>Math.max(refus[pairKey(x,y)]||0,x.solo?.includes(y.id)||y.solo?.includes(x.id)?SOLO_FROM:0,...[x,y].map(t=>groupOf_(t).length<2&&links[keyOf(t)]?.to===''?links[keyOf(t)].at||0:0));
+// Les autres fusions possibles autour des titres changés : même titre, même artiste, durée proche.
+function askPairs(done){
+ const at=changes(),out=[],taken=new Set(done.flat()),l=shown().filter(t=>!t.file||t.tag),hot=l.filter(t=>at(t)&&!taken.has(t));if(!hot.length)return out;
+ const by=new Map();for(const y of l)for(const x of readings(y))(by.get(x.k)||by.set(x.k,[]).get(x.k)).push([y,x.who]);
+ for(const t of hot){if(taken.has(t))continue;let best=null;
+  for(const x of readings(t))for(const [y,who] of by.get(x.k)||[]){
+   if(y===t||taken.has(y)||!samePeople(x.who,who)||Math.max(at(t),at(y))<=saidNo(t,y))continue;
+   const gap=t.dur&&y.dur?Math.abs(t.dur-y.dur):null,like=versionOf(t)===versionOf(y);if(!(like?gap===null||gap<=60:gap!==null&&gap<=3))continue;
+   const n=(like?0:100)+(gap??61);if(!best||n<best[1])best=[y,n]}
+  if(best){taken.add(t).add(best[0]);out.push(t.file||!best[0].file?[t,best[0],false,true]:[best[0],t,false,true])}
+ }
+ return out;
+}
+// Quelques secondes après le changement (le temps de pouvoir l'annuler), l'appli cherche et le dit.
+let askSoon;
+function askAgain(){clearTimeout(askSoon);askSoon=setTimeout(async()=>{
+ if(pairing)return askAgain();const id=x=>pairKey(x[0],x[1]),old=new Set(doubts.map(id));await pairUp();
+ const n=doubts.filter(x=>!old.has(id(x))).length;if(n)say(n>1?n+' fusions à vérifier.':'1 fusion à vérifier.',()=>$('hpair').onclick(),'Voir')},9000)}
 // → [[fichier, titre YouTube, sûr], …], un seul titre par fichier
 function twins(){
- const by=new Map(),out=[],taken=new Set();
+ const by=new Map(),out=[],taken=new Set(),at=changes(),no=(t,y)=>(t.solo?.includes(y.id)||refus[pairKey(t,y)])&&Math.max(at(t),at(y))<=saidNo(t,y);
  for(const y of yt)for(const x of readings(y)){const l=by.get(x.k)||by.set(x.k,[]).get(x.k);l.push([y,x.who])}
  for(const t of files){
   if(t.orig||!t.tag||t.dur===undefined)continue;const seen=new Map(),v=versionOf(t);
   for(const x of readings(t))for(const [y,who] of by.get(x.k)||[]){
-   if(t.solo?.includes(y.id)||taken.has(y.id)||leadKey(t.key)===leadKey(y.key))continue;
+   if(no(t,y)||taken.has(y.id)||leadKey(t.key)===leadKey(y.key))continue;
    const gap=t.dur&&y.dur?Math.abs(t.dur-y.dur):null,ok=samePeople(x.who,who),like=versions(y.name)===v;
    const rank=ok&&like&&gap!==null&&gap<=3?0:ok&&like&&(gap===null||gap<=60)?1:ok&&gap!==null&&gap<=3?2:!x.who.length&&like&&gap!==null&&gap<=3?3:9;
    if(rank<9&&(!seen.has(y)||seen.get(y)[0]>rank))seen.set(y,[rank,gap??99]);
   }
   const best=[...seen].sort(([,p],[,q])=>p[0]-q[0]||p[1]-q[1])[0];
-  if(best){taken.add(best[0].id);out.push([t,best[0],best[1][0]===0&&!t.solo?.length])}
+  if(best){taken.add(best[0].id);out.push([t,best[0],best[1][0]===0&&!t.solo?.length&&!refus[pairKey(t,best[0])]])}
  }
  return out;
 }
@@ -1902,7 +1932,7 @@ function sameSets(){
  const by=new Map(),sets=[],free=t=>!t.solo?.length&&links[t.key]?.to!==''&&links[keyOf(t)]?.to!=='';
  for(const t of shown()){
   if(!t.dur||t===cur||t.file&&!t.tag||!groupOf_(t).every(free))continue;const v=versionOf(t),rs=readings(t);let set_=null;
-  for(const x of rs)set_||=(by.get(x.k)||[]).find(g=>g.v===v&&Math.abs(g.dur-t.dur)<=3&&samePeople(x.who,g.who(x.k)));
+  for(const x of rs)set_||=(by.get(x.k)||[]).find(g=>g.v===v&&!g.list.some(z=>refus[pairKey(z,t)])&&Math.abs(g.dur-t.dur)<=3&&samePeople(x.who,g.who(x.k)));
   if(set_){set_.list.push(t);continue}
   const g={v,dur:t.dur,list:[t],who:k=>rs.filter(x=>x.k===k).flatMap(x=>x.who)};sets.push(g);
   for(const k of new Set(rs.map(x=>x.k)))(by.get(k)||by.set(k,[]).get(k)).push(g);
@@ -1922,18 +1952,20 @@ async function pairUp(){
  await rest();drawDoubts();
 }
 function drawDoubts(){
- doubts=twins().filter(x=>!x[2]);const n=doubts.length;
- $('hpair').hidden=!n;$('hpair').textContent=n>1?n+' fichiers à vérifier':'1 fichier à vérifier';
+ const sure_=twins();doubts=sure_.filter(x=>!x[2]);doubts.push(...askPairs(sure_));const n=doubts.length;
+ $('hpair').hidden=!n;$('hpair').textContent=n>1?n+' fusions à vérifier':'1 fusion à vérifier';
  if(!n)return;
  const [t,y]=doubts[0],line=t=>{const d=document.createElement('div');d.className='t';d.append(art(t),label_(t));return d};
- $('pmine').replaceChildren(line(t));$('pyt').replaceChildren(line(y));
+ const from=x=>x.file?'Ton fichier':'Sur YouTube Music';$('pmine').previousElementSibling.textContent=from(t);$('pyt').previousElementSibling.textContent=from(y);$('pmine').replaceChildren(line(t));$('pyt').replaceChildren(line(y));
 }
 $('hpair').onclick=()=>{drawDoubts();if(doubts.length)show('pairsheet')};
 const answer=yes=>async()=>{
- const x=doubts[0];if(!x)return back();const [t,y]=x;
+ const x=doubts[0];if(!x)return back();const [t,y,,join]=x;
  if(yes&&(cur===y||cur===t))return say('Ce titre est en cours : réponds quand il sera fini.');
- if(yes){await replaceBy(y,t.file,t);draw()}
- else{t.solo=[...(t.solo||[]),y.id];t.dirty=true;await saveFile(t).catch(()=>{});syncSoon()}
+ if(yes&&join){await joinAll([t,y]);draw()}
+ else if(yes){await replaceBy(y,t.file,t);draw()}
+ else if(join){refuse(t,y);syncSoon()}
+ else{refuse(t,y);t.solo=[...(t.solo||[]),y.id];t.dirty=true;await saveFile(t).catch(()=>{});syncSoon()}
  drawDoubts();if(!doubts.length)await back();if(yes)say('Titres fusionnés.');
 };
 $('hpair').hidden=true;
@@ -2410,14 +2442,14 @@ function why_(l){
 async function syncStats(){
  saveplays();const key=toShared(),noms={},m={},round=(k,v)=>typeof v==='number'?Math.round(v):v;
  for(const k in playNames)noms[key(k)]=playNames[k];for(const k in mult)m[key(k)]=mult[k];
- const data={v:1,liens:links,masques:masked,retraits:pulled,renoms:renamed,artistes:merged,genres,listes:playlists,recents:recents.slice(0,60),nom:deviceName,attente:waiting(),ici:stored(),tous:owned(),jeu:typeof jeuShare==='function'?jeuShare():undefined,plays:JSON.parse(JSON.stringify(pack(addPlays({},plays,key)),round)),noms,mult:m},text=JSON.stringify(data);
+ const data={v:1,liens:links,masques:masked,retraits:pulled,refus,renoms:renamed,artistes:merged,genres,listes:playlists,recents:recents.slice(0,60),nom:deviceName,attente:waiting(),ici:stored(),tous:owned(),jeu:typeof jeuShare==='function'?jeuShare():undefined,plays:JSON.parse(JSON.stringify(pack(addPlays({},plays,key)),round)),noms,mult:m},text=JSON.stringify(data);
  const r=await ask('synchro',{appareil:device,vus:Object.fromEntries(Object.entries(others).map(([id,x])=>[id,x.version])),...(text!==sentStats&&{donnees:{...data,le:Date.now()}})});
  sentStats=text;
  const done=json('sync-mult',{}),local=toLocal();let fresh=false,joinedNow=false;
  for(const a of r.autres){
   if(!a.donnees)continue;fresh=true;
   others[a.id]={version:a.version,nom:a.donnees.nom,plays:unpack(a.donnees.plays),attente:a.donnees.attente,ici:a.donnees.ici,tous:a.donnees.tous,le:a.donnees.le,recents:a.donnees.recents};
-  maskJoin(a.donnees.masques);pullJoin(a.donnees.retraits);renameJoin(a.donnees.renoms);
+  maskJoin(a.donnees.masques);pullJoin(a.donnees.retraits);refusJoin(a.donnees.refus);renameJoin(a.donnees.renoms);
   if(typeof jeuJoin==='function')jeuJoin(a.donnees.jeu);
   let who_=false;for(const [k,x] of Object.entries(a.donnees.artistes||{}))if(!merged[k]||later_(x,merged[k])){merged[k]=x;who_=true}
   const list_=joinLists(a.donnees.listes);
