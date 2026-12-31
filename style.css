@@ -259,9 +259,10 @@ h1{font-size:48px;margin-top:56px}#count{font-size:15px}
 
 #handoff{position:fixed;top:8px;left:8px;right:8px;max-width:560px;margin:auto;z-index:3;display:flex;align-items:center;gap:12px;padding:8px 4px 8px 14px;border-radius:10px;background:var(--barre);box-shadow:0 8px 24px #000a}
 #handoff[hidden],body.over #handoff{display:none}#handoff .s{color:#ffffffb8;font-size:12px}#handoff .n{font-size:14px;font-weight:700}#handoff .pill{flex:none;margin:0;min-height:40px;padding:0 14px;font-size:13px}#handoff>svg{flex:none}
-#toast{position:fixed;pointer-events:none;left:8px;right:8px;bottom:calc(72px + var(--nav) + var(--safe));z-index:9;max-width:544px;margin:auto;padding:14px 16px;border-radius:6px;background:#fff;color:#000;font-size:14px;font-weight:500}
+#toast{position:fixed;touch-action:none;user-select:none;cursor:pointer;left:8px;right:8px;bottom:calc(72px + var(--nav) + var(--safe));z-index:9;max-width:544px;margin:auto;padding:14px 16px;border-radius:6px;background:#fff;color:#000;font-size:14px;font-weight:500}
 body.vid #toast{bottom:calc(92px + var(--nav) + var(--safe))}
 body.over #toast{bottom:calc(16px + var(--safe))}
+body.menu #toast{top:calc(12px + env(safe-area-inset-top,0px));bottom:auto}body.menu.vid #toast{top:calc(76px + env(safe-area-inset-top,0px))} /* menu ouvert : en haut, pour ne pas cacher ses boutons */
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 #hallow{margin:8px 0 12px;min-height:40px;padding:0 18px;font-size:14px}#hallow[hidden]{display:none}#wlist .set span,#dlist .set span{min-width:0;overflow-wrap:anywhere}#dlist{max-height:50vh;overflow:auto}#dok{display:flex;width:100%;margin-top:16px;background:var(--rose)}
@@ -412,7 +413,7 @@ body.over #toast{bottom:calc(16px + var(--safe))}
 .set.clean{min-height:48px;font-size:15px;color:var(--rose)}
 
 /* Remplacement automatique */
-#hpair,#lclean{margin:8px 0 12px;min-height:40px;padding:0 18px;font-size:14px}#hpair[hidden],#lclean[hidden]{display:none}#lclean{background:var(--rose)}#pairsheet .hint{margin:12px 0 0}#pairsheet .pill{justify-content:center;color:#000;margin-top:12px;background:var(--rose)}#pairsheet #pnot{background:var(--puce);color:#fff}#flist .pill{width:auto;flex:none;min-height:40px;padding:0 14px;font-size:13px;background:var(--puce);color:#fff}#flist li{gap:8px}
+#hpair,#lclean{margin:8px 0 12px;min-height:40px;padding:0 18px;font-size:14px}#hpair[hidden],#lclean[hidden]{display:none}#lclean{background:var(--rose)}#pairsheet .hint{margin:12px 0 0}#pairsheet .pill{justify-content:center;color:#000;margin-top:12px;background:var(--rose)}#plist_{height:46dvh;overflow:auto}#plist_ .set{min-height:0;justify-content:flex-start}#plist_ .lbl{flex:1}#pmany[hidden],#pone [hidden]{display:none}#pairsheet #pall:disabled{background:var(--puce);color:var(--soft)}#pairsheet #pones,#pairsheet #pnot{background:var(--puce);color:#fff}#flist .pill{width:auto;flex:none;min-height:40px;padding:0 14px;font-size:13px;background:var(--puce);color:#fff}#flist li{gap:8px}
 #tally{white-space:pre-line}
 #fadd,#jok,#aok,#fok{justify-content:center;color:#000;margin-top:12px;background:var(--rose)}#jok:disabled,#aok:disabled,#fok:disabled{background:var(--puce);color:var(--soft)}
 #joinsheet .find,#artsheet .find,#fillsheet .find{position:static;padding:0;margin:8px 0;background:none}#jlist,#alist,#fpick{height:46dvh;overflow:auto}#xlist{max-height:50dvh;overflow:auto}#fpick .set,#xlist .set,#jlist .set,#alist .set{min-height:0;justify-content:flex-start}#jlist .lbl,#alist .lbl,#fpick .lbl,#xlist .lbl{flex:1}
@@ -445,7 +446,7 @@ body.ad #seek,body.ad #bar{opacity:.4}
 .rows li.far>.sw{background:var(--rose);color:#000}
 .grip{touch-action:none;cursor:grab}.rows li.drag{z-index:1;background:#333;border-radius:4px;box-shadow:0 8px 24px #000a}
 body.off li[data-key^="yt:"]:not(.hasfile) .t{opacity:.4}
-#toast.act{pointer-events:auto;display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:4px}#toast button{flex:none;min-height:44px;font-weight:700}
+#toast.act{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-block:4px}#toast button{flex:none;min-height:44px;font-weight:700}
 .sure,.sheet .sure svg{color:#ff86ac}
 .wait svg{animation:beat 1s ease-in-out infinite alternate}@keyframes beat{to{opacity:.35}}
 #sleep{width:auto;min-width:48px;margin-right:auto;gap:6px;padding:0 12px;font-size:13px;font-weight:700;border-radius:24px}#sleep.lit{color:var(--rose)}#sleepsheet .hint{margin-bottom:4px}
