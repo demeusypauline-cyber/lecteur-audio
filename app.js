@@ -1323,7 +1323,7 @@ function ui(){
 function drawOdds(){
  if(!open_()||!cur)return;const k=leadKey(cur.key),mine=noteOf(queue.find(t=>t.key===k)||cur),sig=on('shuf')?[k,queue.length,mine].join():'';if(sig===oddsSig&&oddsFor===queue)return;oddsSig=sig;oddsFor=queue;
  const l=sig?queue.some(t=>leadKey(t.key)===k)?queue:all():[],sum=l.reduce((n,t)=>n+noteOf(t),0),p=sum&&l.length>1?mine/sum:0;
- $('odds').textContent=p?'Proba '+(p*100).toLocaleString('fr',{maximumSignificantDigits:2})+' % • 1 sur '+Math.round(1/p).toLocaleString('fr'):'';
+ $('odds').textContent=p?'Proba '+(p*100).toLocaleString('fr',{maximumSignificantDigits:2})+' %':'';
 }
 setInterval(()=>{if(cur?.id)ui()},500);
 let last=0;
