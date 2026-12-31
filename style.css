@@ -412,7 +412,7 @@ body.over #toast{bottom:calc(16px + var(--safe))}
 .set.clean{min-height:48px;font-size:15px;color:var(--rose)}
 
 /* Remplacement automatique */
-#hpair{margin:8px 0 12px;min-height:40px;padding:0 18px;font-size:14px}#hpair[hidden]{display:none}#pairsheet .hint{margin:12px 0 0}#pairsheet .pill{justify-content:center;color:#000;margin-top:12px;background:var(--rose)}#pairsheet #pnot{background:var(--puce);color:#fff}#flist .pill{width:auto;flex:none;min-height:40px;padding:0 14px;font-size:13px;background:var(--puce);color:#fff}#flist li{gap:8px}
+#hpair,#lclean{margin:8px 0 12px;min-height:40px;padding:0 18px;font-size:14px}#hpair[hidden],#lclean[hidden]{display:none}#lclean{background:var(--rose)}#pairsheet .hint{margin:12px 0 0}#pairsheet .pill{justify-content:center;color:#000;margin-top:12px;background:var(--rose)}#pairsheet #pnot{background:var(--puce);color:#fff}#flist .pill{width:auto;flex:none;min-height:40px;padding:0 14px;font-size:13px;background:var(--puce);color:#fff}#flist li{gap:8px}
 #tally{white-space:pre-line}
 #fadd,#jok,#aok,#fok{justify-content:center;color:#000;margin-top:12px;background:var(--rose)}#jok:disabled,#aok:disabled{background:var(--puce);color:var(--soft)}
 #joinsheet .find,#artsheet .find,#fillsheet .find{position:static;padding:0;margin:8px 0;background:none}#jlist,#alist,#fpick{height:46dvh;overflow:auto}#xlist{max-height:50dvh;overflow:auto}#fpick .set,#xlist .set,#jlist .set,#alist .set{min-height:0;justify-content:flex-start}#jlist .lbl,#alist .lbl,#fpick .lbl,#xlist .lbl{flex:1}
@@ -495,3 +495,4 @@ body.off li[data-key^="yt:"]:not(.hasfile) .t{opacity:.4}
 .janss.six{grid-template-columns:repeat(2,minmax(0,1fr))}#jplay.m-set .jans{min-height:54px;gap:8px;padding:8px 12px}.dword{display:block}.dword mark{background:var(--rose);color:#1d0d12;border-radius:4px;padding:0 4px;font-weight:800}
 @media(min-width:760px){.dgrid{grid-template-columns:repeat(5,minmax(0,1fr))}.dgrid .t0{grid-column:auto}}
 @media(max-height:760px) and (max-width:639px){.dcards span{height:34px}#jplay.m-set .jdisc{width:min(36vw,18vh)}}
+#counts .sum{border-top:1px solid #ffffff1f;padding-top:12px;font-weight:700}

@@ -48,6 +48,8 @@ const plain=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 // « Récents » : les derniers fichiers ajoutés, puis les J’aime du plus récent au plus ancien.
 // t.no : titre que YouTube refuse de lire ici ('embed' : annoncé par YouTube, 'err' : constaté à la lecture). Rangé à part, jamais dans une liste de lecture.
 const live=()=>yt.filter(t=>!t.no);
+// Titres YouTube renommés par Pauline : { id de la vidéo : {title, artist, album, at} }. Seulement dans le lecteur, rien ne change sur YouTube. Partagé entre ses appareils, le plus récent gagne.
+const renamed=json('renoms',{});
 // ---------- titres réunis à la main ----------
 // links : {clé du titre : {to: clé du titre principal ('' = séparé), at: date}}. Rien n'est déplacé : chaque titre garde ses écoutes
 // et sa note, on les additionne seulement à l'affichage. Séparer rend donc toujours à chacun les siennes.
@@ -199,6 +201,7 @@ function sungBy(name,p,own,chan){
  const who=(SUNG.test(p[0])&&!SUNG.test(p[1])?p[1]:p[0]).replace(/\s*[(\[][^)\]]*[)\]]/g,'').trim();return NOONE.test(who)?'':who;
 }
 const rawParts=t=>{
+ if(t.id&&renamed[t.id])return {title:renamed[t.id].title,artist:renamed[t.id].artist||''};
  if(t.id){ // vidéo « 50 Cent - P.I.M.P (Lyrics) » publiée par une autre chaîne : rangée chez l'artiste s'il est connu dans la liste
   const x={title:t.tag?.title||t.name,artist:t.tag?.artist||t.artist||''};const p=videoSides(t.name);if(!p)return x;
   const k=whoIs(),id='y\n'+t.name+'\n'+x.artist;let who=k.sides.get(id);
@@ -213,7 +216,7 @@ const rawParts=t=>{
  if(twin&&slug(m[0])===slug(g.title)&&slug(m[1])!==slug(g.title)&&!whoIs().chan.has(slug(g.title)))return {title:m[0],artist:m[1]};
  return m?{title:twin?m[1]:g.title||m[1],artist:twin?m[0]:g.artist||m[0]}:{title:g.title||t.name,artist:g.artist||t.artist||''};
 };
-const albumOf=t=>t.tag?.album||t.album||'';
+const albumOf=t=>(t.id&&renamed[t.id]?renamed[t.id].album:t.tag?.album||t.album)||'';
 const sub=t=>[parts(t).artist,t.dur?fmt(t.dur):''].filter(Boolean).join(' • ');
 // Arrivé dans la liste depuis moins de 10 jours : marque « Nouveau » (écrite par le style, devant l'auteur).
 const isNew=t=>!!t.at&&Date.now()-t.at<10*864e5;
@@ -400,6 +403,7 @@ const pageKey={artist:'',album:'',plist:''};
 function drawLib(){
  $('cart').setAttribute('aria-pressed',libKind==='artist');$('calb').setAttribute('aria-pressed',libKind==='album');$('cplay').setAttribute('aria-pressed',libKind==='plist');$('crank').setAttribute('aria-pressed',libKind==='rank');$('cno').setAttribute('aria-pressed',libKind==='no');
  $('lsort').hidden=libKind==='rank'||libKind==='no';$('lplay').hidden=$('lspan').hidden=libKind!=='rank';$('llist').classList.toggle('rank',libKind==='rank');
+ $('lclean').hidden=true;
  if(libKind==='rank')return drawRank();
  if(libKind==='no')return drawNo();
  const q=$('lq').value.trim(),is=matcher(q),every=groups(libKind),l=every.filter(g=>!q||is(g.name+' '+g.artist));
@@ -417,13 +421,20 @@ function drawLib(){
  $('lempty').children[0].textContent=q?'Aucun résultat':libKind==='plist'?'':old?'Pas encore d’albums':libKind==='album'?'Aucun album':'Aucun artiste';
  $('lempty').children[1].textContent=q?'Vérifie l’orthographe.':old?'Actualise tes titres likés une fois pour récupérer leurs albums.':'Ils apparaîtront avec tes titres.';
 }
+// Titres supprimés ou privés, enlevés de « Indisponibles » par Pauline : { id : date }, date négative = remis avec « Annuler ». Partagé entre ses appareils, le geste le plus récent gagne.
+const masked=json('masques',{}),goneLeft=()=>json('yt-gone',[]).filter(t=>!(masked[t.id]>0));
+function mask(ids,yes=true){const at=Date.now();for(const id of ids)masked[id]=yes?at:-at;set('masques',JSON.stringify(masked));if(layers.includes('lib')&&libKind==='no')drawLib();syncSoon()}
+function maskJoin(x){let n=0;for(const [id,at] of Object.entries(x||{}))if(Number.isFinite(at)&&Math.abs(at)>Math.abs(masked[id]||0)){masked[id]=at;n++}if(n){set('masques',JSON.stringify(masked));if(layers.includes('lib')&&libKind==='no')drawLib()}}
+function clean(ids){if(!ids.length)return;mask(ids);say(ids.length>1?many(ids.length,'titre')+' enlevés de la liste.':'Titre enlevé de la liste.',()=>mask(ids,false))}
+$('lclean').onclick=()=>clean(goneLeft().filter(t=>!t.name).map(t=>t.id));
 function drawNo(){
- const q=$('lq').value.trim(),is=matcher(q),l=[...(regroup(),yt).filter(t=>t.no&&!lead.has(t.key)).map(t=>[t,'Seulement sur YouTube Music']),...json('yt-gone',[]).map(t=>[{...t,key:'yt:'+t.id,name:t.name||'Titre inconnu'},'Supprimé ou privé'])];
+ const q=$('lq').value.trim(),is=matcher(q),l=[...(regroup(),yt).filter(t=>t.no&&!lead.has(t.key)).map(t=>[t,'Seulement sur YouTube Music']),...goneLeft().map(t=>[{...t,key:'yt:'+t.id,name:t.name||'Titre inconnu',lost:1},'Supprimé ou privé'])];
+ {const n=goneLeft().filter(t=>!t.name).length;$('lclean').hidden=n<2||!!q;$('lclean').textContent='Enlever les '+n.toLocaleString('fr')+' titres inconnus'}
  const shown=l.filter(([t])=>!q||is(hay(t)));
  $('lcount').textContent=many(l.length,'titre')+' • touche un titre pour l’ouvrir dans YouTube Music';
  paint($('llist'),shown,([t,why])=>{
   const li=document.createElement('li'),b=document.createElement('button'),x=label_(t);x.children[1].textContent=[parts(t).artist,why].filter(Boolean).join(' • ');
-  b.className='t';b.append(art(t),x);b.onclick=()=>openMusic(t);li.append(b);if(t.no)li.append(btn('x','Options de '+t.name,'dots',()=>sheet(t)));return li});
+  b.className='t';b.append(art(t),x);b.onclick=()=>openMusic(t);li.append(b);if(t.no)li.append(btn('x','Options de '+t.name,'dots',()=>sheet(t)));else if(t.lost)li.append(btn('x','Enlever '+t.name,'x',()=>clean([t.id])));return li});
  $('lempty').hidden=shown.length>0;$('lsync').hidden=true;
  $('lempty').children[0].textContent=q?'Aucun résultat':'Aucun titre indisponible';
  $('lempty').children[1].textContent=q?'Vérifie l’orthographe.':'Les titres que YouTube refuse de lire ici seront rangés dans cette page.';
@@ -1111,6 +1122,14 @@ const due=t=>{if(t.engraved||t.kind==='autre')return false;const x=source(t);ret
 const byHand=t=>t.edit?{title:t.edit.title,artist:t.edit.artist,album:t.edit.album}:{};
 let editing=null;
 function openEdit(t){editing=t;const p=parts(t);$('etitle').value=p.title;$('eartist').value=p.artist;$('ealbum').value=albumOf(t);$('esave').disabled=false;show('editsheet')}
+function showNames(){ // le nom a changé : partout à l'écran, et sur l'écran verrouillé
+ if(cur){const p=parts(cur);$('now').textContent=$('mt').textContent=p.title;$('by').textContent=$('ms').textContent=p.artist;document.title=p.title+(p.artist?' • '+p.artist:'');syncMediaSession(true)}
+}
+function renameYt(t,e){
+ renamed[t.id]={...e,at:Date.now()};set('renoms',JSON.stringify(renamed));if(playNames[t.key]){playNames[t.key]=[e.title,e.artist,e.album,t.id];dirty=true;saveplays()}
+ know=null;showNames();draw();if(layers.includes('lib')){drawLib();mark()}if(layers.includes('fileq'))drawQueue();if(layers.includes('fusesheet'))drawFused();syncSoon();
+}
+function renameJoin(x){let n=0;for(const [id,r] of Object.entries(x||{}))if(r?.title&&later_(r,renamed[id])){renamed[id]=r;n++}if(n){set('renoms',JSON.stringify(renamed));know=null;showNames();draw()}}
 async function saveEdit(t,e){
  const before={edit:t.edit,tag:t.tag,was:t.was,file:t.file,rev:t.rev,dirty:t.dirty};
  try{
@@ -1121,8 +1140,7 @@ async function saveEdit(t,e){
    t.file=file;t.rev=Date.now();
   }
   t.edit={...e,at:Date.now()};t.tag={...t.tag,...e};if(t.was)t.was={...t.was,...e};t.dirty=true;await saveFile(t);
-  if(cur===t){$('now').textContent=$('mt').textContent=parts(t).title;$('by').textContent=$('ms').textContent=parts(t).artist;syncMediaSession(true)}
-  know=null;draw();if(layers.includes('fusesheet'))drawFused();syncSoon();return !!write;
+  know=null;showNames();draw();if(layers.includes('fusesheet'))drawFused();syncSoon();return !!write;
  }catch(x){Object.assign(t,before);throw x}
 }
 async function engrave(t){
@@ -2181,6 +2199,12 @@ const tiny=k=>{let h=0;for(let i=0;i<k.length;i++)h=Math.imul(h,31)+k.charCodeAt
 const waiting=()=>files.filter(t=>!t.drive).map(t=>tiny(t.key)).sort().join(' '),stored=()=>files.filter(t=>t.drive).length,owned=()=>files.map(t=>tiny(t.key)).sort().join(' ');
 let driveKeys=get('drive-cles')===null?null:new Set(get('drive-cles').split(' ').filter(Boolean)); // ce que le Drive contient vraiment, relu à chaque synchronisation
 const keepDrive=()=>set('drive-cles',[...driveKeys].join(' '));
+// Le compte de la liste : fichiers + YouTube Music − fusionnés − indisponibles = titres affichés. Une vidéo remplacée par un fichier compte dans YouTube Music et dans les fusionnés.
+function total_(){
+ const v=new Set(yt.map(t=>t.id)),no=yt.filter(t=>t.no).length,n=all().length;
+ for(const t of files){if(t.orig&&!t.orig.hors)v.add(t.orig.id);for(const y of t.more||[])v.add(y.id)}
+ return {files:files.length,ytm:v.size,no,all:n,fused:files.length+v.size-no-n};
+}
 // Les deux appareils comptent de la même façon : la liste du Drive comparée à la liste de chaque appareil.
 function drawCounts(){
  const box=$('counts');box.hidden=!script_();if(box.hidden)return;
@@ -2191,6 +2215,11 @@ function drawCounts(){
  const n=new Map(),out=[],line=(x,v)=>{const p=document.createElement('p'),b=document.createElement('b');p.textContent=x;b.textContent=v===null?'—':v.toLocaleString('fr');p.append(b);out.push(p)},head=x=>{const h=document.createElement('h3');h.textContent=x;out.push(h)},box_=n=>{const d=document.createElement('div');d.className='dev';d.append(...out.splice(n));out.push(d)};
  for(const d of l){d.only=[...d.all||d.wait].filter(k=>!D?.has(k));for(const k of d.only)n.set(k,(n.get(k)||0)+1)}
  line('Titres dans ton Drive',D?D.size:null);
+ {const c=total_(),me=l.find(d=>d.me).all,less=(x,v)=>{line(x,v);if(v)out.at(-1).lastChild.prepend('− ')};
+  line('Titres dans YouTube Music',c.ytm);less('À déduire, car fusionnés',c.fused);
+  if(c.no)less('À déduire, car indisponibles',c.no);
+  if(D){const miss=[...D].filter(k=>!me.has(k)).length,extra=c.files-D.size+miss;if(miss)less('À déduire, car pas encore sur cet appareil',miss);if(extra)line('À ajouter, car pas encore dans le Drive',extra)}
+  line('Total dans ta liste',c.all);out.at(-1).className='sum'}
  for(const d of l.sort((x,y)=>y.nom.localeCompare(x.nom,'fr'))){ // même ordre sur les deux
   const from=out.length;
   head(d.nom+(d.me?' (cet appareil)':''));
@@ -2227,13 +2256,14 @@ function why_(l){
 async function syncStats(){
  saveplays();const key=toShared(),noms={},m={},round=(k,v)=>typeof v==='number'?Math.round(v):v;
  for(const k in playNames)noms[key(k)]=playNames[k];for(const k in mult)m[key(k)]=mult[k];
- const data={v:1,liens:links,artistes:merged,genres,listes:playlists,recents:recents.slice(0,60),nom:deviceName,attente:waiting(),ici:stored(),tous:owned(),jeu:typeof jeuShare==='function'?jeuShare():undefined,plays:JSON.parse(JSON.stringify(pack(addPlays({},plays,key)),round)),noms,mult:m},text=JSON.stringify(data);
+ const data={v:1,liens:links,masques:masked,renoms:renamed,artistes:merged,genres,listes:playlists,recents:recents.slice(0,60),nom:deviceName,attente:waiting(),ici:stored(),tous:owned(),jeu:typeof jeuShare==='function'?jeuShare():undefined,plays:JSON.parse(JSON.stringify(pack(addPlays({},plays,key)),round)),noms,mult:m},text=JSON.stringify(data);
  const r=await ask('synchro',{appareil:device,vus:Object.fromEntries(Object.entries(others).map(([id,x])=>[id,x.version])),...(text!==sentStats&&{donnees:{...data,le:Date.now()}})});
  sentStats=text;
  const done=json('sync-mult',{}),local=toLocal();let fresh=false,joinedNow=false;
  for(const a of r.autres){
   if(!a.donnees)continue;fresh=true;
   others[a.id]={version:a.version,nom:a.donnees.nom,plays:unpack(a.donnees.plays),attente:a.donnees.attente,ici:a.donnees.ici,tous:a.donnees.tous,le:a.donnees.le,recents:a.donnees.recents};
+  maskJoin(a.donnees.masques);renameJoin(a.donnees.renoms);
   if(typeof jeuJoin==='function')jeuJoin(a.donnees.jeu);
   let who_=false;for(const [k,x] of Object.entries(a.donnees.artistes||{}))if(!merged[k]||later_(x,merged[k])){merged[k]=x;who_=true}
   const list_=joinLists(a.donnees.listes);
@@ -2612,7 +2642,7 @@ $('mix').onclick=()=>{
 let picked=null;
 function sheet(t){
  picked=t;$('sdel').classList.remove('sure');$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t)+' • '+noteText(t);art(t,$('sart'));
- $('sunswap').hidden=!undoable(groupOf(t)[0]);$('ssave').hidden=$('sedit').hidden=!t.file;$('sdel').lastChild.data=t.file&&originals(t).length?'Supprimer du lecteur et de l’appareil':'Retirer du lecteur';$('snext').hidden=$('splay').hidden=!!t.no;$('sout').hidden=layers.at(-1)!=='plist'||!playlists[pageKey.plist];$('sback').hidden=t.no!=='err';$('sshare').hidden=$('smusic').hidden=!t.id;artistRows(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
+ $('sunswap').hidden=!undoable(groupOf(t)[0]);$('ssave').hidden=!t.file;$('sdel').lastChild.data=t.file&&originals(t).length?'Supprimer du lecteur et de l’appareil':'Retirer du lecteur';$('snext').hidden=$('splay').hidden=!!t.no;$('sout').hidden=layers.at(-1)!=='plist'||!playlists[pageKey.plist];$('sback').hidden=t.no!=='err';$('sshare').hidden=$('smusic').hidden=!t.id;artistRows(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
  show('sheet');
 }
 for(const id of ['sheet','sortsheet','fileq','pairsheet','fusesheet','joinsheet','editsheet','artsheet','dirsheet','sleepsheet','addsheet','namesheet','fillsheet','gsheet','rsheet'])$(id).onclick=e=>{if(e.target===$(id))back()};
@@ -2640,6 +2670,7 @@ $('sedit').onclick=async()=>{await back();openEdit(picked)};
 $('editf').onsubmit=async e=>{
  e.preventDefault();const t=editing,x={title:$('etitle').value.trim(),artist:$('eartist').value.trim(),album:$('ealbum').value.trim()};
  if(!x.title)return say('Écris au moins un titre.');$('esave').disabled=true;
+ if(!t.file){renameYt(t,x);await back();return say('Titre renommé dans le lecteur.')}
  try{const inFile=await saveEdit(t,x);await back();say(inFile?'Infos écrites dans le fichier.':'Infos changées dans le lecteur. Ce format de fichier ne permet pas de les écrire dedans.')}catch(k){$('esave').disabled=false;say('Le fichier n’a pas pu être modifié : il est resté comme avant.')}
 };
 $('sjoin').onclick=async()=>{await back();openJoin(picked)};
