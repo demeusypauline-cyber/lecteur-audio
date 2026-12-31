@@ -166,8 +166,19 @@ const noVevo=n=>n.replace(/\s*VEVO$/i,'')||n;
 function tidyParts(t,p){
  if(t.edit||t.id&&renamed[t.id]||!p.artist)return p;
  const a=noVevo(p.artist);if(a!==p.artist)p.artist=spaced(a);
- if(merged[slug(p.artist)]?.to&&!/[\s([](feat|ft|featuring)\b/i.test(p.artist))p.artist=spaced(sameAs(p.artist));
- p.title=noArtist(p.title,p.artist);return p;
+ if(merged[slug(p.artist)]?.to){const m=/^(.*?)([\s([]+(?:feat|ft|featuring)\b.*)?$/i.exec(p.artist);p.artist=spaced(sameAs(m[1]))+(m[2]||'')}
+ p.title=noArtist(p.title,p.artist);return guestOut(p);
+}
+// Les invités s'écrivent sur la ligne de l'artiste, pas dans le titre (demande de Pauline) : « lovely (feat. Khalid) » devient « lovely », de « Billie Eilish feat. Khalid ».
+function guestOut(p){
+ const F='(?:feat|ft|featuring)(?![\\p{L}\\p{N}])\\.?\\s*',re=x=>new RegExp(x.replaceAll('F',F),'iu');let t=p.title,who='';
+ for(const [r,to] of [[re('\\s*[(\\[（]\\s*F([^()\\[\\]（）]*(?:\\([^()]*\\)[^()\\[\\]（）]*)?)[)\\]）]'),''],[re('([(\\[][^()\\[\\]]*[^()\\[\\]\\s])\\s+F([^()\\[\\]]+)(?=[)\\]])'),'$1'],[re('(?<!\\d)\\s+F(\\S.*?)(?=\\s*[(\\[|｜]|\\s+[-–—]\\s|\\s+prod(?![\\p{L}])|$)'),'']]){
+  const m=r.exec(t);if(!m)continue;who=(to?m[2]:m[1]).trim();t=(t.slice(0,m.index)+(to?m[1]:'')+t.slice(m.index+m[0].length)).trim();break}
+ if(!who||!/[\p{L}\p{N}]/u.test(who)||!/[\p{L}\p{N}]/u.test(t))return p;
+ const m=/^.+?\s+[-–—]\s+(.+)$/.exec(t);if(m&&!/\b(remix|live|version|edit|mix|acoustic|acoustique|remaster(ed)?|sped up|slowed)\b/i.test(m[1]))return p; // « Rihanna - Umbrella ft. JAY-Z » d'une autre chaîne : l'invité n'est pas celui de cette chaîne
+ const id=n=>slug(sameAs(noVevo(n))),have=new Set([id(p.artist),...splitNames(p.artist).map(id)]),l=splitNames(who),more=l.filter(n=>!have.has(id(n)));
+ p.title=t;if(more.length)p.artist+=(/[\s([](feat|ft|featuring)\b/i.test(p.artist)?', ':' feat. ')+(more.length===l.length?who:more.join(', '));
+ return p;
 }
 // Pauline ne veut pas voir l'artiste dans le titre : il est déjà en dessous. Seulement si c'est bien le même nom, et s'il reste un vrai titre. Un invité écrit devant passe derrière : « (feat. Khalid) ».
 const ONLY=/^\W*(live|en live|remix|acoustic|acoustique|audio|lyrics?|paroles|clip|video|vidéo|vevo|official|officiel|music|hd|hq|4k|\s|[^\p{L}\p{N}])+$/iu;
@@ -1654,7 +1665,7 @@ let looking=false;
 const clearName=t=>{const k=readings(t)[0]?.k||'';return /\p{L}{3}/u.test(k)&&!/^(track|piste|titre|audio|aud|ptt|rec|record(ing)?|enregistrement|voix|voice|memo|vocal|whatsapp|unknown|inconnu|sans titre|untitled)\b/.test(k)};
 // Fichiers dont il ne manque que l'album : une seule recherche chacun, après les autres.
 const toAlbum=()=>files.filter(t=>!t.alb&&t.tag&&!albumOf(t)&&t.dur>40&&t!==cur&&(t.cherche||source(t))&&readings(t).some(x=>x.who.length));
-const toLook=()=>{regroup();const l=files.filter(t=>!t.orig&&(!t.cherche||t.cherche<1798385597871&&parts(t).artist!==rawParts(t).artist)&&t.tag&&t.dur>40&&t!==cur&&!source(t)&&(readings(t).some(x=>x.who.length)||clearName(t)));
+const toLook=()=>{regroup();const l=files.filter(t=>!t.orig&&(!t.cherche||t.cherche<1798385597871&&slug(parts(t).artist)!==slug(rawParts(t).artist))&&t.tag&&t.dur>40&&t!==cur&&!source(t)&&(readings(t).some(x=>x.who.length)||clearName(t)));
  l.sort((x,y)=>!!(x.tag.pic&&x.tag.artist)-!!(y.tag.pic&&y.tag.artist));return deviceName==='Tablette'?l.reverse():l}; // les moins complets d'abord ; chaque appareil part d'un bout
 const results=l=>l.map(([id,name,ch,dur,alb])=>({key:'yt:'+id,id,name,artist:ch.replace(/ - Topic$/,''),dur,album:alb||undefined,top:/ - Topic$/.test(ch)}));
 // Album du même morceau (même titre, même auteur, même version) dans une autre vidéo trouvée, la durée la plus proche d'abord.
@@ -2036,7 +2047,10 @@ async function* sounds(dir,path=''){
 }
 // Fichier enregistré depuis le lecteur puis retrouvé dans un dossier : même taille et même nom.
 const outName=t=>{const p=parts(t);return [p.artist,p.title].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|]/g,'_')};
-const twinOf=f=>{const name=f.name.replace(/\.[^.]+$/,'').replace(/ \(\d+\)$/,'');return files.some(x=>x.rev&&x.file.size===f.size&&(x.name===name||outName(x)===name))};
+// Même « Auteur - Titre », où que l'invité soit écrit : un fichier enregistré avant sous « Hatik - La meilleure (feat. Jok'air) » est reconnu.
+const nameKey=n=>[...new Set(plain(n).split(/[^\p{L}\p{N}]+/u))].filter(w=>w&&!/^(feat|ft|featuring)$/.test(w)).sort().join(' ')||plain(n);
+const nameKeys=t=>{const p=parts_of(t);return [outName(t),[p.artist,p.title].filter(Boolean).join(' - ')].map(nameKey)};
+const twinOf=f=>{const name=f.name.replace(/\.[^.]+$/,'').replace(/ \(\d+\)$/,'');return files.some(x=>x.rev&&x.file.size===f.size&&(x.name===name||nameKeys(x).includes(nameKey(name))))};
 // Le même fichier sous un autre nom, comme « titre (1) ».
 const copyOf=async f=>{for(const x of files)if(x.file.size===f.size)try{if(await sameBytes(x.file,f))return true}catch(e){}return false};
 // Où est passé chaque fichier trouvé : affiché dans les paramètres.
@@ -2156,7 +2170,7 @@ const sameBytes=async(a,b)=>{ // début, milieu et fin identiques : le même fic
 // have.keys : « nom|taille » ; have.sizes : fichiers par taille ; have.names : taille par nom
 async function onDevice(t,have){
  if(have.keys.has(t.key)||have.keys.has(plainName(realName(t))+'|'+t.file.size))return true;
- const p=parts(t);if(p.artist&&p.title&&have.names.get(plain(outName(t)))>=t.file.size/3)return true; // même « Auteur - Titre », autre qualité
+ const p=parts(t);if(p.artist&&p.title&&nameKeys(t).some(k=>have.names.get(k)>=t.file.size/3))return true; // même « Auteur - Titre », autre qualité
  for(const f of have.sizes.get(t.file.size)||[])try{if(await sameBytes(f,t.file))return true}catch(e){}
  return false;
 }
@@ -2167,7 +2181,7 @@ async function putBack(){
  try{
   if(await dir.requestPermission({mode:'readwrite'})!=='granted')throw new Error('droit');
   show_('Recherche des musiques déjà sur cet appareil…');
-  const have={keys:new Set(),sizes:new Map(),names:new Map(),old:new Map()},taken=new Set(),look=async(h,mine_)=>{for await(const [,x] of sounds(h))try{const f=await x.getFile();if(mine_)have.old.set(f.name+'|'+f.size,[...(have.old.get(f.name+'|'+f.size)||[]),[x,f]]);const n=plainName(f.name),k=plain(n);have.keys.add(f.name+'|'+f.size).add(n+'|'+f.size);have.sizes.set(f.size,[...(have.sizes.get(f.size)||[]),f]);have.names.set(k,Math.max(f.size,have.names.get(k)||0))}catch(e){}};
+  const have={keys:new Set(),sizes:new Map(),names:new Map(),old:new Map()},taken=new Set(),look=async(h,mine_)=>{for await(const [,x] of sounds(h))try{const f=await x.getFile();if(mine_)have.old.set(f.name+'|'+f.size,[...(have.old.get(f.name+'|'+f.size)||[]),[x,f]]);const n=plainName(f.name),k=nameKey(n);have.keys.add(f.name+'|'+f.size).add(n+'|'+f.size);have.sizes.set(f.size,[...(have.sizes.get(f.size)||[]),f]);have.names.set(k,Math.max(f.size,have.names.get(k)||0))}catch(e){}};
   await look(dir,true);for await(const n of dir.keys())taken.add(n.toLowerCase());
   for(const w of watch)try{if(await w.handle.queryPermission({mode:'read'})==='granted')await look(w.handle)}catch(e){}
   const mine=shown().filter(t=>t.file),l=[];
