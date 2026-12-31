@@ -372,9 +372,9 @@ function paint(box,rows,make){
  const place_=v=>{const [a_,b]=zone(),max=v.scrollHeight-v.clientHeight;f.style.top=a_+(b-a_)*Math.min(1,Math.max(0,v.scrollTop/max))+'px'};
  const hide=()=>{clearTimeout(gone);gone=setTimeout(()=>{if(!held)f.hidden=true},1500)};
  const name=v=>{ // lettre ou mois de la ligne affichée en haut
-  const box=v===document.scrollingElement?$('list'):layers.at(-1)==='lib'?$('llist'):null,by=box===$('list')?sortBy:libSort;if(!box?.rows_||box===$('llist')&&(by!=='title'||libKind==='rank'||libKind==='no'))return '';
+  const box=v===document.scrollingElement?$('list'):layers.at(-1)==='lib'?$('llist'):null,by=box===$('list')?sortBy:sortNow();if(!box?.rows_||box===$('llist')&&(!/^(title|year)$/.test(by)||libKind==='rank'||libKind==='no'))return '';
   const r=box.getBoundingClientRect(),x=box.rows_[Math.min(box.rows_.length-1,Math.max(0,Math.floor((100-r.top)/r.height*box.rows_.length)))];if(!x)return '';
-  if(by==='recent')return x.at?new Date(x.at).toLocaleDateString('fr',{month:'short',year:'numeric'}):'';
+  if(by==='year')return yearOf(x.key);if(by==='recent')return x.at?new Date(x.at).toLocaleDateString('fr',{month:'short',year:'numeric'}):'';
   const s=plain(box===$('llist')?x.name:by==='artist'?parts(x).artist:parts(x).title).match(/[\p{L}\p{N}]/u)?.[0]||'#';return /\d/.test(s)?'#':s.toUpperCase()};
  const move=()=>{const v=view();if(!v)return void(f.hidden=true);if(held)return;
   const y=v.scrollTop,now=Date.now();if(now-at>500)from=y;at=now;if(v.scrollHeight<8*v.clientHeight){f.hidden=true;return}
@@ -432,7 +432,16 @@ function spaced(n){
  if(!k.nice){k.nice=new Map();for(const t of files.concat(yt))for(const x of [...(nameSides(t.name)||[]),t.tag?.artist||t.artist||'']){const y=noAlias(x).replace(/[\s([]+(feat|ft|featuring)\b.*$/i,'').trim();if(/\s/.test(y)){const q=slug(y);if(!k.nice.has(q))k.nice.set(q,y)}}}
  return k.nice.get(slug(n))||n;
 }
-function artistsOf(t){
+// Titre retiré de la discographie d'un artiste par Pauline : il reste dans sa liste, mais n'est plus rangé ni compté chez cet artiste. { « artiste|titre » : date }, date négative = remis. Partagé entre ses appareils, le geste le plus récent gagne.
+const pulled=json('retraits',{});
+const pulledSet=()=>{const k=whoIs();return k.pulled||=new Set(Object.entries(pulled).filter(x=>x[1]>0).map(([x])=>{const i=x.indexOf('|');return slug(sameAs(x.slice(0,i)))+x.slice(i)}))};
+const titleKeys=t=>[...new Set([t.key,t.orig?.key].filter(Boolean))],isPulled=(t,key)=>{const s=pulledSet();return s.size>0&&titleKeys(t).some(k=>s.has(key+'|'+k))};
+function pull(t,keys,yes=true){const at=Date.now(),all_=[...new Set(groupOf(t).concat(t).flatMap(titleKeys))];
+ for(const key of keys)for(const k of all_){pulled[key+'|'+k]=yes?at:-at;if(!yes)for(const x in pulled)if(x.endsWith('|'+k)&&slug(sameAs(x.slice(0,x.indexOf('|'))))===key)pulled[x]=-at}
+ set('retraits',JSON.stringify(pulled));know=null;draw();drawPages();syncSoon()}
+function pullJoin(x){let n=0;for(const [k,at] of Object.entries(x||{}))if(Number.isFinite(at)&&Math.abs(at)>Math.abs(pulled[k]||0)){pulled[k]=at;n++}if(n){set('retraits',JSON.stringify(pulled));know=null;draw();drawPages()}}
+const artistsOf=t=>{const l=artistsAll(t);return pulledSet().size?l.filter(n=>!isPulled(t,slug(n))):l};
+function artistsAll(t){
  const splits=whoIs().splits,p=parts(t),id=p.artist+'\n'+p.title;let l=splits.get(id);if(l)return l;
  const guest=/(?:^|[\s([])(?:feat|ft|featuring)\.?\s+(.+)$/i.exec(p.title)?.[1].split(/[()[\]|]|\s[-–—]\s|\bprod\b/i)[0]||'',seen=new Set();
  l=[...splitNames(p.artist||''),...splitNames(guest)].map(n=>spaced(sameAs(n))).filter((n,i)=>{const k=slug(n);return k&&!seen.has(k)&&(!i||mains().has(k))&&seen.add(k)}); // un second artiste n'est gardé que s'il existe ailleurs dans la liste
@@ -442,7 +451,7 @@ function artistsOf(t){
 let merged=json('artistes',{});
 function sameAs(n){for(let k=0,x;k<9&&(x=merged[slug(n)])?.to&&slug(x.to)!==slug(n);k++)n=x.to;return noVevo(n)}
 function keepMerged(){set('artistes',JSON.stringify(merged));know=null;draw();syncSoon()}
-const mainArtist=t=>artistsOf(t)[0]||'';
+const mainArtist=t=>artistsAll(t)[0]||'';
 const artistKeys=t=>artistsOf(t).map(slug),artistKey=t=>slug(mainArtist(t)),albumKey=t=>albumOf(t)&&slug_(albumOf(t))+'|'+artistKey(t);
 function groups(kind){
  if(kind==='plist')return lists().concat(autos());
@@ -456,12 +465,13 @@ function groups(kind){
  }
  // Chez un artiste, on voit aussi ses morceaux en groupe : « Amadou & Mariam » chez Amadou, s'il a sa propre ligne.
  if(kind==='artist'){const own=[...m.values()].map(g=>[g,[...g.list]]);
-  for(const [g,list] of own)if(/&|,|\+|\s(et|and|x)\s/i.test(g.name))for(const n of splitNames(g.name,true)){const me=m.get(slug(n));if(me&&me!==g)me.list=[...new Set([...me.list,...list])]}}
+  for(const [g,list] of own)if(/&|,|\+|\s(et|and|x)\s/i.test(g.name))for(const n of splitNames(g.name,true)){const me=m.get(slug(n));if(me&&me!==g)me.list=[...new Set([...me.list,...list.filter(t=>!isPulled(t,me.key))])]}}
  return [...m.values()];
 }
 const many=(n,w)=>n.toLocaleString('fr')+' '+w+(n>1?'s':'');
 const face=g=>g.list.find(t=>t.thumb||t.tag?.pic)||g.list[0];
-let libKind=(get('lib')||'artist').replace('swap','rank'),libSort=get('lsort')||'recent';
+let libKind=(get('lib')||'artist').replace('swap','rank'),libSort=get('lsort')||'recent',albSort=get('asort')||'year';
+const sortNow=()=>libKind==='album'?albSort:libSort==='year'?'recent':libSort; // les albums ont leur propre tri : par année, le plus récent d'abord
 const pageKey={artist:'',album:'',plist:''};
 function drawLib(){
  $('cart').setAttribute('aria-pressed',libKind==='artist');$('calb').setAttribute('aria-pressed',libKind==='album');$('cplay').setAttribute('aria-pressed',libKind==='plist');$('crank').setAttribute('aria-pressed',libKind==='rank');$('cno').setAttribute('aria-pressed',libKind==='no');
@@ -470,14 +480,15 @@ function drawLib(){
  if(libKind==='rank')return drawRank();
  if(libKind==='no')return drawNo();
  const q=$('lq').value.trim(),is=matcher(q),every=groups(libKind),l=every.filter(g=>!q||is(g.name+' '+g.artist));
- if(libSort==='title')l.sort((x,y)=>cmp(x.name,y.name));
- if(libSort==='count')l.sort((x,y)=>y.list.length-x.list.length);
+ if(libKind==='album'){findYears();if(albSort==='year')l.sort(byYear)}
+ if(sortNow()==='title')l.sort((x,y)=>cmp(x.name,y.name));
+ if(sortNow()==='count')l.sort((x,y)=>y.list.length-x.list.length);
  $('lcount').textContent=!l.length&&libKind==='plist'?'':many(l.length,{album:'album',plist:'playlist'}[libKind]||'artiste');
  if(libKind==='plist'&&!q)l.unshift(null);
  paint($('llist'),l,g=>{
   if(!g)return newRow();
   const li=document.createElement('li'),b=document.createElement('button'),a=cover(g),x=label_(g.list[0]||{key:'',name:g.name});li.group=g;
-  x.children[0].textContent=g.name;x.children[1].textContent=(g.kind==='album'?'Album • '+g.artist:g.auto?'Playlist automatique':g.kind==='plist'?'Playlist':'Artiste')+' • '+many(g.list.length,'titre');
+  x.children[0].textContent=g.name;x.children[1].textContent=(g.kind==='album'?['Album',yearOf(g.key),g.artist].filter(Boolean).join(' • '):g.auto?'Playlist automatique':g.kind==='plist'?'Playlist':'Artiste')+' • '+many(g.list.length,'titre');
   b.className='t';b.append(a,x);b.onclick=()=>openPage(g.kind,g.key);li.append(b);return li});
  const old=libKind==='album'&&!every.length&&yt.length>0;
  $('lempty').hidden=l.length>0;$('lsync').hidden=!old||!!q;
@@ -533,7 +544,7 @@ function drawPage(kind){
  p.querySelector('h1').textContent=g.name;
  if(kind==='album'){readDiscs(g.list).then(y=>{if(y&&layers.includes('album'))drawPages()}).catch(()=>{});g.list=inOrder(g.list)}
  if(g.list.length||kind==='plist')cover({...g,kind},p.querySelector('.hart')).classList.add('hart');p.querySelector('.pdots').hidden=!g.list.length;p.querySelector('.pdots').onclick=()=>groupSheet({kind,key:g.key});
- const long_=g.list.reduce((n,t)=>n+(t.dur||0),0);say_.textContent=({album:'Album • ',plist:'Playlist • '}[kind]||'')+many(g.list.length,'titre')+(long_?' • '+spent(long_):'');
+ const long_=g.list.reduce((n,t)=>n+(t.dur||0),0);say_.textContent=({album:'Album • '+(yearOf(g.key)?yearOf(g.key)+' • ':''),plist:'Playlist • '}[kind]||'')+many(g.list.length,'titre')+(long_?' • '+spent(long_):'');
  by.hidden=kind!=='album';by.textContent=g.artist;by.onclick=()=>openPage('artist',artistKey(g.list[0]));
  const id=kind+':'+g.key;p.pageId=id;
  if(kind==='artist'){ // les mieux notés d'abord, quand il y a de quoi choisir
@@ -542,12 +553,12 @@ function drawPage(kind){
  p.querySelector('.pgo').onclick=()=>{if(cur&&queueId===id)return toggle();if(g.list.length)start(g.list,g.name,id)};
  if(kind==='plist'){$('pedit').hidden=$('pfill').hidden=!playlists[g.key];$('pvoid').hidden=g.list.length>0||!playlists[g.key];p.querySelector('.pgo').hidden=p.querySelector('.pshuf').hidden=!g.list.length;return}
  if(kind==='artist')drawGenrePick(g.key);
- if(kind==='artist')p.querySelector('.pmerge').onclick=()=>openArt(g.name);
+ if(kind==='artist'){p.querySelector('.pmerge').onclick=()=>openArt(g.name);$('agive').onclick=()=>openGive(g.name)}
  p.querySelector('.pyt').onclick=()=>goMusic('music.youtube.com/search?q='+encodeURIComponent(kind==='album'?g.name+' '+g.artist:g.name));
- const al=kind==='artist'?groups('album').filter(x=>x.list.some(t=>artistKeys(t).includes(g.key))):[];
+ const al=kind==='artist'?groups('album').filter(x=>x.list.some(t=>artistKeys(t).includes(g.key))).sort(byYear):[];if(kind!=='plist')findYears();
  cards.hidden=!al.length;
  cards.querySelector('.cards').replaceChildren(...al.map(x=>{
-  const b=document.createElement('button'),n=label_(x.list[0]);n.children[0].textContent=x.name;n.children[1].textContent=many(x.list.length,'titre');
+  const b=document.createElement('button'),n=label_(x.list[0]);n.children[0].textContent=x.name;n.children[1].textContent=[yearOf(x.key),many(x.list.length,'titre')].filter(Boolean).join(' • ');
   b.append(art(face(x)),n);b.onclick=()=>openPage('album',x.key);return b}));
 }
 function drawPages(){steady(drawPages_)}
@@ -635,12 +646,30 @@ function drawAdd(){
 }
 $('xnew').onsubmit=e=>{e.preventDefault();const id=newList($('xname').value);$('xname').value='';$('xname').blur();added[id]=adding;putAll(id,adding,true);drawAdd();say('Ajouté à « '+playlists[id].name+' »')};
 // « Ajouter des titres » depuis une playlist : la recherche, ou les plus récents.
+// Ajouter des titres à un artiste (demande de Pauline) : ils prennent son nom et quittent l'ancien ; les invités restent.
+let giveTo='',giveSet=new Set();
+const givenArtist=(t,name)=>{const m=/[\s([]+(?:feat|ft|featuring)\b\.?\s*(.+?)[)\]]?$/i.exec(parts(t).artist),l=m?splitNames(m[1]).filter(n=>slug(sameAs(n))!==slug(name)):[];return name+(l.length?' feat. '+l.join(', '):'')};
+function openGive(name){giveTo=name;giveSet=new Set();$('fq').value='';drawFill();show('fillsheet');$('fpick').scrollTop=0}
+const giveCount=()=>{const n=giveSet.size;$('fok').disabled=!n;$('fok').textContent=n?'Ajouter '+many(n,'titre'):'Choisis un ou plusieurs titres'};
+function drawGive(){
+ const me=slug(giveTo),q=$('fq').value.trim(),is=matcher(q),l=newest(shown()).filter(t=>slug(mainArtist(t))!==me||isPulled(t,me)),word=plain(giveTo),near=t=>plain(t.name+' '+parts(t).artist).includes(word);
+ const rows=q?l.filter(t=>is(hay(t))):[...l.filter(near),...l.filter(t=>!near(t))]; // d'abord ceux qui parlent de lui
+ $('fpick').replaceChildren(...[...giveSet,...rows.filter(t=>!giveSet.has(t)).slice(0,60)].map(t=>{const li=document.createElement('li'),b=document.createElement('label'),i=document.createElement('input');b.className='t set';i.type='checkbox';i.checked=giveSet.has(t);i.onchange=()=>{i.checked?giveSet.add(t):giveSet.delete(t);giveCount()};b.append(art(t),label_(t),i);li.append(b);return li}));
+ $('fnone').hidden=rows.length+giveSet.size>0;giveCount();
+}
+async function rename(t,e){return t.file?saveEdit(t,e):renameYt(t,e)}
+async function give(){
+ const name=giveTo,me=slug(name),l=[...giveSet],done=[];let bad=0;$('fok').disabled=true;await back();if(l.length>3)say('Ajout de '+many(l.length,'titre')+'…');
+ for(const t of l){const old={title:parts(t).title,artist:parts(t).artist,album:albumOf(t)};try{await rename(t,{...old,artist:givenArtist(t,name)});if(isPulled(t,me))pull(t,[me],false);done.push([t,old])}catch(e){bad++}}
+ drawPages();say((done.length?many(done.length,'titre')+' ajouté'+(done.length>1?'s':'')+' à '+name+'.':'')+(bad?' '+many(bad,'fichier')+' pas modifié'+(bad>1?'s':'')+' : réessaie.':''),done.length?async()=>{for(const [t,old] of done)try{await rename(t,old)}catch(e){}drawPages()}:undefined);
+}
 function drawFill(){
+ $('fillsheet').querySelector('h2').textContent=giveTo?'Ajouter des titres à '+giveTo:'Ajouter des titres';if(giveTo)return drawGive();$('fok').disabled=false;$('fok').textContent='Terminé';
  const id=pageKey.plist,q=$('fq').value.trim(),is=matcher(q),l=newest(shown().filter(t=>!q||is(hay(t)))).slice(0,60),mine=new Set(lists().find(g=>g.key===id)?.list.map(t=>t.key));
  $('fpick').replaceChildren(...l.map(t=>{const li=document.createElement('li'),b=document.createElement('label'),i=document.createElement('input');b.className='t set';i.type='checkbox';i.checked=mine.has(t.key);i.onchange=()=>inList(id,t,i.checked);b.append(art(t),label_(t),i);li.append(b);return li}));
  $('fnone').hidden=l.length>0;
 }
-$('fq').oninput=drawFill;$('fok').onclick=()=>back();
+$('fq').oninput=drawFill;$('fok').onclick=()=>giveTo?give():back();
 
 // ---------- récap : écoutes faites dans cette appli, gardées sur cet appareil ----------
 // plays : { 'AAAA-MM': { t:{clé:[écoutes, secondes]}, h:[secondes par heure], d:{jour:secondes} } }
@@ -924,7 +953,7 @@ function mainGenre(tags){ // le genre qui a reçu le plus de votes ; un vote nul
 }
 const firstOf=n=>n.split(/\s*(?:,|&|\+|\/)\s*|\s+(?:x|et|and)\s+/i)[0].trim(); // « A & B » inconnu : on demande A
 const fileGenre=t=>{const f=fileIn(t);return f?'f:'+tiny(f.key):''};
-function genreOf(t){for(const n of artistsOf(t)){const g=genres[slug(n)]?.[0];if(g)return g}return genres[fileGenre(t)]?.[0]||''}
+function genreOf(t){for(const n of artistsAll(t)){const g=genres[slug(n)]?.[0];if(g)return g}return genres[fileGenre(t)]?.[0]||''}
 const oneGroup=(kind,key)=>kind==='plist'&&key.startsWith('genre:')?genreGroup(key):groups(kind).find(g=>g.key===key);
 const genreGroup=key=>({key,kind:'plist',auto:true,name:key.slice(6),artist:'',list:newest(shown()).filter(t=>genreOf(t)===key.slice(6))});
 const newerGenre=(x,m)=>!m||(x[2]||0)>(m[2]||0)||(x[2]||0)===(m[2]||0)&&(!!x[0]>!!m[0]||!!x[0]===!!m[0]&&(x[1]>m[1]||x[1]===m[1]&&x[0]>m[0])); // le dernier choix à la main l'emporte
@@ -973,6 +1002,49 @@ async function findGenres(){
  genreBusy=false;genreWait=Math.max(genreWait,Date.now()+6e4);if(touched){redraw();if(layers.at(-1)!=='recap')drawPages()}else if(layers.includes('recap'))genreAgain?.();if(changed)syncSoon();
 }
 setTimeout(()=>findGenres(),20000);
+// ---------- année des albums (demande de Pauline) ----------
+// Première sortie de l'album dans MusicBrainz ; sinon, l'année écrite dans le MP3. Jamais devinée.
+// years : {album: [date « 2021-07-30 » ou « 2021 », jour de la réponse, 1 si MusicBrainz]} ; sans réponse de MusicBrainz : redemandé un mois après.
+let years=json('annees',{}),yearBusy=false,yearWait=0;
+const yearOf=k=>(years[k]?.[0]||'').slice(0,4),byYear=(x,y)=>{const a=years[x.key]?.[0]||'',b=years[y.key]?.[0]||'';return a===b?0:a>b?-1:1}; // le plus récent d'abord, sans année à la fin
+const EDITION=/\s*(?:[(\[][^)\]]*\b(?:deluxe|edition|édition|réédition|remaster(?:ed|isé)?|expanded|extended|anniversary|anniversaire|version|bonus|explicit|clean|soundtrack|bande originale)\b[^)\]]*[)\]]|[-–—:]\s*(?:single|ep|deluxe(?: edition)?))\s*$/i;
+const bareAlbum=n=>{let x=n;while(EDITION.test(x)&&x.replace(EDITION,'').trim())x=x.replace(EDITION,'').trim();return x};
+function dateIn(found,name,who){ // la date du bon album, '' si connu sans date, null si absent de la réponse
+ const w=slug(who),mine=found.filter(g=>(g['artist-credit']||[]).some(a=>[a.name,a.artist?.name].some(n=>n&&slug(sameAs(n))===w)));
+ for(const n of [...new Set([slug_(name),slug_(bareAlbum(name))])]){
+  const l=mine.filter(g=>slug_(g.title||'')===n||slug_(bareAlbum(g.title||''))===n),rank=g=>((g['secondary-types']||[]).some(x=>/compil|live|remix|demo|interview|spoken|audio/i.test(x))?10:0)+(slug_(g.title)===n?0:4)+({Album:0,EP:1,Single:2}[g['primary-type']]??3);
+  const d=l.filter(g=>/^\d{4}/.test(g['first-release-date']||'')).sort((x,y)=>rank(x)-rank(y)||(x['first-release-date']<y['first-release-date']?-1:1))[0];
+  if(d)return d['first-release-date'];if(l.length)return ''}
+ return null;
+}
+async function fileYear(g){
+ for(const t of g.list.map(fileIn).filter(Boolean).slice(0,3)){
+  await (tagLib||=script('jsmediatags.min.js'));const x=await new Promise(ok=>{setTimeout(ok,8000);try{jsmediatags.read(t.file,{onSuccess:x=>ok(x.tags),onError:()=>ok()})}catch(e){ok()}});
+  for(const v of [x?.TDOR,x?.TORY,x?.year,x?.TDRC,x?.TDRL,x?.['©day']]){const s=/(?:19|20)\d\d/.exec(typeof v==='string'?v:typeof v?.data==='string'?v.data:'')?.[0];if(s&&+s<=new Date().getFullYear()+1)return s}}
+ return '';
+}
+async function findYears(){
+ if(yearBusy||Date.now()<yearWait)return;yearBusy=true;
+ const today=dayNo(dayOf(new Date())),wait=n=>new Promise(r=>setTimeout(r,n)),want=groups('album').filter(g=>{const y=years[g.key];return !y||!y[2]&&today-y[1]>30}),left=want.slice(),alone=[];
+ const keep=(l,end)=>{set('annees',JSON.stringify(years));if(document.hidden)return;const top=layers.at(-1); // la liste ne bouge pas sous le doigt : redessinée seulement tout en haut, ou à la fin
+  if(top==='lib'?libKind==='album'&&(end||$('lib').scrollTop<5):top==='artist'?l.some(g=>g.list.some(t=>artistKeys(t).includes(pageKey.artist))):top==='album'&&l.some(g=>g.key===pageKey.album))drawPages()};
+ let miss=0;
+ try{
+  for(const g of want){if(years[g.key])continue;const y=await fileYear(g);if(y)years[g.key]=[y,0,0]} // tout de suite, même sans internet
+  if(want.length)keep(want);
+  while((left.length||alone.length)&&navigator.onLine){
+   while(genreBusy)await wait(3000);
+   const here=layers.includes('artist')?pageKey.artist:'';if(here)left.sort((x,y)=>(artistKey(y.list[0])===here)-(artistKey(x.list[0])===here)); // l'artiste affiché passe d'abord
+   const some=left.length?left.splice(0,8):[alone.shift()],q=x=>'"'+x.replace(/["\\]/g,' ')+'"';let d;
+   try{const r=await fetch('https://musicbrainz.org/ws/2/release-group?fmt=json&limit=100&query='+encodeURIComponent(some.map(g=>'(releasegroup:('+[...new Set([g.name,bareAlbum(g.name)])].map(q).join(' OR ')+') AND artist:'+q(g.artist)+')').join(' OR ')),{signal:AbortSignal.timeout(20000)});if(!r.ok)throw 0;d=await r.json();miss=0}
+   catch(e){left.length||some.length>1?left.unshift(...some):alone.unshift(...some);if(++miss>7||!navigator.onLine)break;await wait(1500*miss);continue}
+   for(const g of some){const x=dateIn(d['release-groups']||[],g.name,g.artist);if(x===null&&some.length>1&&d.count>100){alone.push(g);continue}years[g.key]=x?[x,today,1]:[years[g.key]?.[0]||'',today,0]}
+   keep(some);await wait(1500);
+  }
+ }catch(e){}
+ yearBusy=false;yearWait=Date.now()+(left.length||alone.length?6e5:6e4);if(want.length)keep(want,true);
+}
+setTimeout(findYears,40000);
 // ---------- récap en image (format des stories), à partager ou à enregistrer ----------
 let recapNow=null,recapFile=null;
 async function recapImage(r){
@@ -2338,14 +2410,14 @@ function why_(l){
 async function syncStats(){
  saveplays();const key=toShared(),noms={},m={},round=(k,v)=>typeof v==='number'?Math.round(v):v;
  for(const k in playNames)noms[key(k)]=playNames[k];for(const k in mult)m[key(k)]=mult[k];
- const data={v:1,liens:links,masques:masked,renoms:renamed,artistes:merged,genres,listes:playlists,recents:recents.slice(0,60),nom:deviceName,attente:waiting(),ici:stored(),tous:owned(),jeu:typeof jeuShare==='function'?jeuShare():undefined,plays:JSON.parse(JSON.stringify(pack(addPlays({},plays,key)),round)),noms,mult:m},text=JSON.stringify(data);
+ const data={v:1,liens:links,masques:masked,retraits:pulled,renoms:renamed,artistes:merged,genres,listes:playlists,recents:recents.slice(0,60),nom:deviceName,attente:waiting(),ici:stored(),tous:owned(),jeu:typeof jeuShare==='function'?jeuShare():undefined,plays:JSON.parse(JSON.stringify(pack(addPlays({},plays,key)),round)),noms,mult:m},text=JSON.stringify(data);
  const r=await ask('synchro',{appareil:device,vus:Object.fromEntries(Object.entries(others).map(([id,x])=>[id,x.version])),...(text!==sentStats&&{donnees:{...data,le:Date.now()}})});
  sentStats=text;
  const done=json('sync-mult',{}),local=toLocal();let fresh=false,joinedNow=false;
  for(const a of r.autres){
   if(!a.donnees)continue;fresh=true;
   others[a.id]={version:a.version,nom:a.donnees.nom,plays:unpack(a.donnees.plays),attente:a.donnees.attente,ici:a.donnees.ici,tous:a.donnees.tous,le:a.donnees.le,recents:a.donnees.recents};
-  maskJoin(a.donnees.masques);renameJoin(a.donnees.renoms);
+  maskJoin(a.donnees.masques);pullJoin(a.donnees.retraits);renameJoin(a.donnees.renoms);
   if(typeof jeuJoin==='function')jeuJoin(a.donnees.jeu);
   let who_=false;for(const [k,x] of Object.entries(a.donnees.artistes||{}))if(!merged[k]||later_(x,merged[k])){merged[k]=x;who_=true}
   const list_=joinLists(a.donnees.listes);
@@ -2686,10 +2758,10 @@ $('q').oninput=()=>draw(true);
 $('q').addEventListener('focus',()=>setTimeout(()=>{for(const k of ['artist','album'])for(const g of groups(k))easy(g.name)},250)); // prêt pendant que le clavier s'ouvre
 // Un seul menu « Trier par » pour la liste et la bibliothèque.
 let sorting='likes';
-const showSort=()=>{const lib=sorting==='lib',now=lib?libSort:sortBy;for(const b of $('sortsheet').querySelectorAll('button')){b.hidden=b.dataset.sort===(lib?'artist':'count');b.setAttribute('aria-checked',b.dataset.sort===now)}
+const showSort=()=>{const lib=sorting==='lib',now=lib?sortNow():sortBy;for(const b of $('sortsheet').querySelectorAll('button')){b.hidden=b.dataset.sort===(lib?'artist':'count')||b.dataset.sort==='year'&&!(lib&&libKind==='album');b.setAttribute('aria-checked',b.dataset.sort===now)}
  $('sortsheet').querySelector('[data-sort=title]').firstChild.data=lib?'Nom':'Titre'};
 for(const b of $('sortsheet').querySelectorAll('button'))b.onclick=()=>{
- if(sorting==='lib'){libSort=b.dataset.sort;set('lsort',libSort)}else{sortBy=b.dataset.sort;set('sort',sortBy)}
+ if(sorting==='lib'&&libKind==='album'){albSort=b.dataset.sort;set('asort',albSort)}else if(sorting==='lib'){libSort=b.dataset.sort;set('lsort',libSort)}else{sortBy=b.dataset.sort;set('sort',sortBy)}
  sorting==='lib'?drawPages():draw();back()};
 $('sortb').onclick=()=>{sorting='likes';showSort();show('sortsheet')};
 $('lsort').onclick=()=>{sorting='lib';showSort();show('sortsheet')};
@@ -2725,7 +2797,17 @@ let picked=null;
 function sheet(t){
  picked=t;$('sdel').classList.remove('sure');$('stitle').textContent=parts(t).title;$('sby').textContent=sub(t)+' • '+noteText(t);art(t,$('sart'));
  $('sunswap').hidden=!undoable(groupOf(t)[0]);$('ssave').hidden=!t.file;$('sdel').lastChild.data=t.file&&originals(t).length?'Supprimer du lecteur et de l’appareil':'Retirer du lecteur';$('snext').hidden=$('splay').hidden=!!t.no;$('sout').hidden=layers.at(-1)!=='plist'||!playlists[pageKey.plist];$('sback').hidden=t.no!=='err';$('sshare').hidden=$('smusic').hidden=!t.id;artistRows(t);$('salbum').hidden=!albumKey(t);$('sunlike').hidden=!t.id||!!t.link;$('sdel').hidden=!(t.file||t.link);
- show('sheet');
+ discRow(t);show('sheet');
+}
+// Sur la page d'un artiste : « Retirer de la discographie ». Ailleurs, ou plus tard : « Remettre ».
+let discKey='';
+function discRow(t){
+ const g=layers.at(-1)==='artist'&&oneGroup('artist',pageKey.artist),out=g&&g.list.includes(t),l=out?[]:artistsAll(t).filter(n=>isPulled(t,slug(n)));
+ discKey=out?g.key:'';$('sdisc').hidden=!out&&!l.length;$('sdisc').firstChild.firstChild.setAttribute('href',out?'#i-minus':'#i-undo');
+ $('sdisc').lastChild.data=out?'Retirer de la discographie de '+g.name:'Remettre dans la discographie de '+l.join(' et ');
+ $('sdisc').onclick=async()=>{await back();
+  if(!out){pull(t,l.map(slug),false);return say('« '+parts(t).title+' » est de nouveau chez '+l.join(' et ')+'.')}
+  pull(t,[g.key]);say('« '+parts(t).title+' » n’est plus chez '+g.name+'. Il reste dans tes titres.',()=>pull(t,[g.key],false))};
 }
 for(const id of ['sheet','sortsheet','fileq','pairsheet','fusesheet','joinsheet','editsheet','artsheet','dirsheet','sleepsheet','addsheet','namesheet','fillsheet','gsheet','rsheet'])$(id).onclick=e=>{if(e.target===$(id))back()};
 $('snext').onclick=async()=>{await back();enqueue(picked)};
@@ -2746,7 +2828,7 @@ $('gqueue').onclick=async()=>{
 $('gadd').onclick=async()=>{const g=pickedG;await back();addTo(g.list,g.name)};
 $('gartist').onclick=()=>openPage('artist',artistKey(pickedG.list[0]));
 $('sout').onclick=async()=>{const t=picked,id=pageKey.plist,p=playlists[id],was={...p.songs};await back();inList(id,t,false);say('Retiré de « '+p.name+' »',()=>{const n=Date.now();for(const k in was)if(was[k][2]&&!p.songs[k]?.[2])p.songs[k]=[was[k][0],n,1];keepLists()})};
-$('pfill').onclick=()=>{$('fq').value='';drawFill();show('fillsheet');$('fpick').scrollTop=0};
+$('pfill').onclick=()=>{giveTo='';$('fq').value='';drawFill();show('fillsheet');$('fpick').scrollTop=0};
 $('sback').onclick=async()=>{await back();picked.no='';set('yt-tracks',JSON.stringify(yt));draw();say('Titre remis dans ta liste.')};
 $('sedit').onclick=async()=>{await back();openEdit(picked)};
 $('editf').onsubmit=async e=>{

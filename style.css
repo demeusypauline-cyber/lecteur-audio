@@ -414,12 +414,12 @@ body.over #toast{bottom:calc(16px + var(--safe))}
 /* Remplacement automatique */
 #hpair,#lclean{margin:8px 0 12px;min-height:40px;padding:0 18px;font-size:14px}#hpair[hidden],#lclean[hidden]{display:none}#lclean{background:var(--rose)}#pairsheet .hint{margin:12px 0 0}#pairsheet .pill{justify-content:center;color:#000;margin-top:12px;background:var(--rose)}#pairsheet #pnot{background:var(--puce);color:#fff}#flist .pill{width:auto;flex:none;min-height:40px;padding:0 14px;font-size:13px;background:var(--puce);color:#fff}#flist li{gap:8px}
 #tally{white-space:pre-line}
-#fadd,#jok,#aok,#fok{justify-content:center;color:#000;margin-top:12px;background:var(--rose)}#jok:disabled,#aok:disabled{background:var(--puce);color:var(--soft)}
+#fadd,#jok,#aok,#fok{justify-content:center;color:#000;margin-top:12px;background:var(--rose)}#jok:disabled,#aok:disabled,#fok:disabled{background:var(--puce);color:var(--soft)}
 #joinsheet .find,#artsheet .find,#fillsheet .find{position:static;padding:0;margin:8px 0;background:none}#jlist,#alist,#fpick{height:46dvh;overflow:auto}#xlist{max-height:50dvh;overflow:auto}#fpick .set,#xlist .set,#jlist .set,#alist .set{min-height:0;justify-content:flex-start}#jlist .lbl,#alist .lbl,#fpick .lbl,#xlist .lbl{flex:1}
 
 .pyt{margin-right:auto;min-height:40px;padding:0 16px;font-size:14px;gap:8px;background:var(--puce);color:#fff}.pyt svg{width:20px;height:20px;flex:none}
 
-.phead{display:flex;align-items:center}.pmerge{margin-left:auto;min-height:40px;padding:0 16px;font-size:14px;gap:8px;background:var(--puce);color:#fff}.pmerge svg{width:20px;height:20px;flex:none}#artsheet [hidden]{display:none}#aname{background:var(--puce);color:#fff;margin:4px 0 0}#aname,#amine .pill{flex:none;min-height:36px;padding:0 14px;font-size:13px}
+.phead{display:flex;align-items:center}#agive,.pmerge{margin-left:auto;min-height:40px;padding:0 16px;font-size:14px;gap:8px;background:var(--puce);color:#fff}#agive+.pmerge{margin-left:8px}#agive svg,.pmerge svg{width:20px;height:20px;flex:none}#artsheet [hidden]{display:none}#aname{background:var(--puce);color:#fff;margin:4px 0 0}#aname{justify-content:center;font-weight:700}#amine .lbl{flex:1}#amine .pill{width:auto;margin-left:12px;background:var(--rose)}#aname,#amine .pill{flex:none;min-height:36px;padding:0 14px;font-size:13px}
 
 
 body.ad #seek,body.ad #bar{opacity:.4}
