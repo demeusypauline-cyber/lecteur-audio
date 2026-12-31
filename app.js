@@ -1276,10 +1276,13 @@ const bgFound=v=>{leave=bgTry=0;if(get('yt-fond')!==v)set('yt-fond',v)};
 // Titre fusionné dont la version lue est YouTube : sans internet, son fichier joue à sa place (demande de Pauline). Son choix revient avec la connexion.
 const offFile=t=>t.id&&!netOk()?(under.get(t.key)||[]).find(x=>x.file):undefined;
 const bgPlays=t=>!t.id||!filesOnly()||!!offFile(t);
+document.addEventListener('visibilitychange',()=>{if(document.hidden||!bgCut)return;const {t,id}=bgCut;clearTimeout(id);bgCut=null;if(cur===t&&!playing()&&ytOk())player.playVideo()});
 document.addEventListener('visibilitychange',()=>{if(bgTry&&!document.hidden&&!playing()&&Date.now()-bgTry>3000)set('yt-suite',Date.now());bgTry=0;leave=document.hidden&&cur?.id&&playing()?Date.now():0;leavePos=leave?time():0});
+// Le MP3 n'arrive qu'après 15 secondes (demande de Pauline) : quitter l'appli sans faire exprès ne fait pas perdre la musique en cours. De retour avant, elle reprend où elle en était.
+let bgDelay=15000,bgCut=null;
 function ytPaused(){ // coupé par YouTube juste après la sortie : un MP3 prend la suite, la musique ne s'arrête pas
  if(!document.hidden||!leave||Date.now()-leave>=12000)return;const now_=Date.now()-leave<4000,t=cur;bgFound('non');
- if(now_)setTimeout(()=>{if(document.hidden&&cur===t&&!playing()&&!loading())bgStep()||goOn()},300);
+ if(now_){clearTimeout(bgCut?.id);bgCut={t,id:setTimeout(()=>{bgCut=null;if(document.hidden&&cur===t&&!playing()&&!loading())bgStep()||goOn()},bgDelay)}}
 }
 function goOn(){const l=all(),ok=l.filter(x=>bgPlays(x)&&!x.no),n=get('shuf')==='1'?ok.length&&pick(ok):ok[0];if(n&&l.length>1){setQueue(l,'Titres likés');load(n,true);return true}} // la liste n'a rien qui puisse jouer, ou elle est finie : la musique continue avec les titres likés
 setInterval(()=>{
